@@ -2,30 +2,21 @@ import Link from "next/link"
 
 import { cn } from "@workspace/ui/lib/utils"
 
-export function LogoMark({ className }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 48 48"
-      aria-hidden="true"
-      className={cn("shrink-0", className)}
-    >
-      <defs>
-        <linearGradient id="tranex-mark" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#1fa65c" />
-          <stop offset="1" stopColor="#0e6b3d" />
-        </linearGradient>
-      </defs>
-      <rect width="48" height="48" rx="11" fill="url(#tranex-mark)" />
-      {/* T */}
-      <path d="M9 12h19v5.2h-6.8V37h-5.4V17.2H9z" fill="#fff" />
-      {/* Arrow-like X stroke pointing forward */}
-      <path
-        d="M26.5 24.5 37 12h-6.6l-7.4 8.9zM27.2 27.2 36.8 37h-6.7l-6.6-6.8z"
-        fill="#c9f29b"
-      />
-    </svg>
-  )
-}
+/** Wordmark letters T R A N E X (A without crossbar), cap height 14 → 72. */
+const WORDMARK_LETTERS =
+  // T
+  "M0 14H101V33H65V72H37V33H0Z" +
+  // R (bowl counter cut out with evenodd)
+  "M105 14H152C166 14 172 23 172 34C172 43 167 50 159 53L176 72H154L139 55H128V72H105Z" +
+  "M128 29H149C153 29 155 31.5 155 35C155 38.5 153 41 149 41H128Z" +
+  // A
+  "M178 72L208 14H237L267 72H244L222.5 30.4L201 72Z" +
+  // N
+  "M271 72V14H294L313 44V14H335V72H312L293 42V72Z" +
+  // E
+  "M341 14H402V29H364V36H398V50H364V57H402V72H341Z" +
+  // X
+  "M409 14H434L452.5 37L471 14H496L466 43L496 72H471L452.5 49L434 72H409L439 43Z"
 
 export function Logo({
   variant = "dark",
@@ -37,31 +28,65 @@ export function Logo({
   className?: string
 }) {
   const light = variant === "light"
+  const fill = light ? "tranex-word-light" : "tranex-word"
   return (
     <Link
       href={href}
-      aria-label="TRANEX"
-      className={cn("flex items-center gap-2.5", className)}
+      aria-label="TRANEX Company Limited"
+      className={cn("flex shrink-0 items-center", className)}
     >
-      <LogoMark className="size-11" />
-      <span className="flex flex-col leading-none">
-        <span
-          className={cn(
-            "text-[28px] font-extrabold tracking-wide",
-            light ? "text-white" : "text-brand-dark"
-          )}
+      <svg
+        viewBox="0 0 508 98"
+        aria-hidden="true"
+        className="h-10 w-auto xl:h-12"
+      >
+        <defs>
+          <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
+            {light ? (
+              <>
+                <stop offset="0" stopColor="#ffffff" />
+                <stop offset="1" stopColor="#e3f3e7" />
+              </>
+            ) : (
+              <>
+                <stop offset="0" stopColor="#1c7a37" />
+                <stop offset="0.45" stopColor="#23913f" />
+                <stop offset="1" stopColor="#0f5c2b" />
+              </>
+            )}
+          </linearGradient>
+          <linearGradient id="tranex-leaf" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0" stopColor="#3ea845" />
+            <stop offset="1" stopColor="#8cd14a" />
+          </linearGradient>
+        </defs>
+        <path d={WORDMARK_LETTERS} fill={`url(#${fill})`} fillRule="evenodd" />
+        {/* Lime triangle in place of the A's crossbar */}
+        <path d="M222.5 48 240 72H205Z" fill="#7cc843" />
+        {/* Leaf sprouting from the top-right of the X */}
+        <path
+          d="M464 37C465 20 480 9 506 8C504 26 490 38 470 39Z"
+          fill="url(#tranex-leaf)"
+        />
+        <path
+          d="M468 35C478 25 489 17 500 12"
+          fill="none"
+          stroke="#eaf8d8"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+        <text
+          x="78.5"
+          y="94.5"
+          textLength="339"
+          lengthAdjust="spacing"
+          fontSize="17.5"
+          fontWeight="500"
+          fill={light ? "rgba(255,255,255,0.85)" : "#1d6b36"}
         >
-          TRANEX
-        </span>
-        <span
-          className={cn(
-            "mt-1 text-[8.5px] font-medium tracking-[0.2em] uppercase",
-            light ? "text-white/70" : "text-brand"
-          )}
-        >
-          Nexus for a better future
-        </span>
-      </span>
+          COMPANY LIMITED
+        </text>
+      </svg>
     </Link>
   )
 }

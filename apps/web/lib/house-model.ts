@@ -6,7 +6,7 @@
  * per project, matched to the project photo): a set of rectangular blocks
  * (storeys, cladding, facade pattern, roof), plus terraces, canopies, rails,
  * louvres, pool, trees… `buildHouse` turns it into a flat list of elements:
- * an RC frame (footings, columns, beams, slabs) on a structural grid,
+ * an RC frame (columns, beams, slabs) on a structural grid,
  * architecture (walls with openings, windows, doors, roofs) and exposed MEP
  * water piping.
  *
@@ -24,8 +24,6 @@ export type MatKey =
   | "roofSlab"
   | "roofWhite"
   | "roofDark"
-  | "footing"
-  | "lean"
   | "white"
   | "beige"
   | "stone"
@@ -285,11 +283,13 @@ export function modelText(locale: Locale, name: string) {
     hint: ja
       ? "ドラッグで回転・ホイールでズーム・右ドラッグで移動・部材をクリックで詳細"
       : "Kéo chuột để xoay · Cuộn để phóng to · Chuột phải để di chuyển · Nhấp vào cấu kiện để xem chi tiết",
-    empty: ja ? "部材をクリックすると詳細が表示されます" : "Nhấp vào một cấu kiện để xem thông tin",
     loading: ja ? "3Dモデルを読み込み中…" : "Đang tải mô hình 3D…",
     error: ja
       ? "お使いのブラウザでは3D表示（WebGL）がサポートされていません。"
       : "Trình duyệt của bạn không hỗ trợ hiển thị 3D (WebGL).",
+    loadError: ja
+      ? "BIMモデル（IFC）を読み込めませんでした。時間をおいて再度お試しください。"
+      : "Không tải được mô hình BIM (IFC). Vui lòng thử lại sau.",
     close: ja ? "閉じる" : "Đóng",
     fields: {
       layer: ja ? "レイヤー" : "Lớp",
@@ -458,10 +458,9 @@ export function buildHouse(locale: Locale, spec: HouseSpec): HouseModel {
   }
   const voidAt = (level: number) => (stairVoid && level >= 1 && level < stairTop ? [stairVoid] : [])
 
-  /* ---------------- Structure: columns + footings ---------------- */
+  /* ---------------- Structure: columns ---------------- */
 
   const colKeys = new Set<string>()
-  const footKeys = new Set<string>()
   for (const b of blocks) {
     for (const x of within(xs, b.x0, b.x1))
       for (const z of within(zs, b.z0, b.z1))
@@ -489,54 +488,6 @@ export function buildHouse(locale: Locale, spec: HouseSpec): HouseModel {
               location: `${at(x, z)} · ${floorName(k)}`,
             },
           })
-          if (k === 0 && !footKeys.has(`${x}|${z}`)) {
-            footKeys.add(`${x}|${z}`)
-            const loc = at(x, z)
-            add({
-              kind: "box",
-              layer: "struct",
-              mat: "lean",
-              center: [x, -1.65, z],
-              size: [1.6, 0.1, 1.6],
-              info: {
-                name: t("Bê tông lót móng", "捨てコンクリート"),
-                size: mm(1.6, 1.6, 0.1),
-                material: t("Bê tông B7.5 (M100), đá 4×6", "コンクリート Fc12（捨てコン）"),
-                location: loc,
-              },
-            })
-            add({
-              kind: "box",
-              layer: "struct",
-              mat: "footing",
-              center: [x, -1.375, z],
-              size: [1.4, 0.45, 1.4],
-              info: {
-                name: t("Móng đơn M1", "独立基礎 F1"),
-                size: mm(1.4, 1.4, 0.45),
-                material: CONCRETE,
-                spec: t(
-                  "Lưới thép đáy Ø14a150 hai phương, đáy móng −1.600",
-                  "下端筋 D13@150 両方向／基礎底 −1,600"
-                ),
-                location: loc,
-              },
-            })
-            add({
-              kind: "box",
-              layer: "struct",
-              mat: "concrete",
-              center: [x, -0.6, z],
-              size: [COL + 0.03, 1.1, COL + 0.03],
-              info: {
-                name: t("Cổ móng CM1", "基礎柱 FC1"),
-                size: mm(COL + 0.03, COL + 0.03, 1.1),
-                material: CONCRETE,
-                spec: t("Thép dọc 8Ø18, đai Ø8a150", "主筋 8-D19／帯筋 D10@150"),
-                location: loc,
-              },
-            })
-          }
         }
   }
 
@@ -547,10 +498,9 @@ export function buildHouse(locale: Locale, spec: HouseSpec): HouseModel {
     const key = `${level}|${ax}|${round3(line)}|${round3(a)}|${round3(b)}`
     if (beamKeys.has(key)) return
     beamKeys.add(key)
-    const ground = level === 0
-    const w = ground ? 0.22 : BEAM_W
-    const h = ground ? 0.3 : BEAM_D
-    const y = ground ? -0.155 : level * H - h / 2
+    const w = BEAM_W
+    const h = BEAM_D
+    const y = level * H - h / 2
     const len = b - a - COL
     const mid = (a + b) / 2
     add({
@@ -560,24 +510,20 @@ export function buildHouse(locale: Locale, spec: HouseSpec): HouseModel {
       center: ax === "x" ? [mid, y, line] : [line, y, mid],
       size: ax === "x" ? [len, h, w] : [w, h, len],
       info: {
-        name: ground ? t("Giằng móng GM1", "地中梁 FG1") : t(`Dầm sàn D${level}`, `大梁 G${level}`),
+        name: t(`Dầm sàn D${level}`, `大梁 G${level}`),
         size: `${mm(w, h)} – L = ${m(len)}`,
         material: CONCRETE,
-        spec: ground
-          ? t("Thép dọc 4Ø16, đai Ø6a200", "主筋 4-D16／あばら筋 D10@200")
-          : t("Thép dọc 3Ø20 (trên) + 3Ø18 (dưới), đai Ø8a150", "上端 3-D22・下端 3-D19／あばら筋 D10@150"),
-        location: `${lineLoc(ax, line, a, b)} · ${ground ? t("Cốt móng", "基礎") : t(`Cao độ +${nf(level * H, 3)}`, `+${nf(level * H, 3)}`)}`,
+        spec: t("Thép dọc 3Ø20 (trên) + 3Ø18 (dưới), đai Ø8a150", "上端 3-D22・下端 3-D19／あばら筋 D10@150"),
+        location: `${lineLoc(ax, line, a, b)} · ${t(`Cao độ +${nf(level * H, 3)}`, `+${nf(level * H, 3)}`)}`,
       },
     })
   }
   for (const b of blocks) {
     const bx = within(xs, b.x0, b.x1)
     const bz = within(zs, b.z0, b.z1)
-    const levels: number[] = []
-    if (b.from === 0) levels.push(0)
-    else levels.push(b.from)
-    for (let L = b.from + 1; L <= b.top; L++) levels.push(L)
-    for (const L of levels) {
+    // No foundation (footings / ground tie beams): beams from the first
+    // suspended level up.
+    for (let L = Math.max(b.from, 1); L <= b.top; L++) {
       for (const z of bz) bx.slice(0, -1).forEach((x, i) => beam(L, "x", z, x, bx[i + 1]!))
       for (const x of bx) bz.slice(0, -1).forEach((z, j) => beam(L, "z", x, z, bz[j + 1]!))
     }

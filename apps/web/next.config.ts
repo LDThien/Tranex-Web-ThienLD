@@ -17,6 +17,9 @@ const nextConfig: NextConfig = {
   // static host serves clean URLs without rewrite rules.
   ...(staticExport && { output: "export", trailingSlash: true }),
   ...(basePath && { basePath }),
+  // Client code fetching files from /public (IFC models, web-ifc.wasm)
+  // must prefix the sub-path itself.
+  env: { NEXT_PUBLIC_BASE_PATH: basePath },
   images: {
     remotePatterns: [{ protocol: "https", hostname: "images.unsplash.com" }],
     // The image optimizer needs a server; static hosting serves sources as-is.

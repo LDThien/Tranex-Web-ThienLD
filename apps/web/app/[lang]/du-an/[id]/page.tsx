@@ -9,12 +9,14 @@ import { cn } from "@workspace/ui/lib/utils"
 import { container, SectionHeading } from "@/components/brand"
 import { ContactCta } from "@/components/home/contact-cta"
 import { HouseModel3D } from "@/components/projects/house-model-3d"
+import { IfcModel3D } from "@/components/projects/ifc-model-3d"
 import { ProjectCard } from "@/components/projects/project-card"
 import { SideTabs } from "@/components/side-tabs"
 import { SiteFooter } from "@/components/site-footer"
 import { SiteHeader } from "@/components/site-header"
 import { modelText } from "@/lib/house-model"
 import { getHouseSpec } from "@/lib/house-specs"
+import { getProjectIfc } from "@/lib/ifc/models"
 import { getContent, hasLocale } from "@/lib/i18n"
 import { getProject, getProjectIds, getRelatedProjects } from "@/lib/projects"
 
@@ -50,6 +52,7 @@ export default async function ProjectDetailPage({ params }: Props) {
   const listHref = `/${lang}/du-an`
   const related = getRelatedProjects(lang, id)
   const model = modelText(lang, project.name)
+  const ifcSrc = getProjectIfc(id)
 
   const info: [string, React.ReactNode][] = [
     [d.fields.category, project.category],
@@ -94,10 +97,15 @@ export default async function ProjectDetailPage({ params }: Props) {
           </div>
         </div>
 
-        {/* Interactive BIM model (three.js) */}
+        {/* Interactive BIM model (three.js): the project's IFC file when
+            there is one, otherwise a model generated from its house spec */}
         <section aria-label={model.title} className="bg-white pt-12 lg:pt-16">
           <div className={container}>
-            <HouseModel3D locale={lang} spec={getHouseSpec(id)} name={project.name} />
+            {ifcSrc ? (
+              <IfcModel3D locale={lang} src={ifcSrc} name={project.name} />
+            ) : (
+              <HouseModel3D locale={lang} spec={getHouseSpec(id)} name={project.name} />
+            )}
           </div>
         </section>
 

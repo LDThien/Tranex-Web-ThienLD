@@ -31,7 +31,7 @@ export default async function Page({
       />
       <SideTabs t={t} />
       <main>
-        <Hero hero={t.hero} closeLabel={t.ui.closeNotice} />
+        <Hero hero={t.hero} />
         <Solutions t={t} />
         <BuildingTypes t={t} />
         <Company t={t} />

@@ -8,6 +8,8 @@ import {
   PrecastIcon,
 } from "@/components/icons"
 
+import { buildingTypeLinks } from "@/lib/building-types"
+
 import { img } from "./images"
 import type { Content, NavLink } from "./types"
 
@@ -47,14 +49,14 @@ const services = [
 ]
 
 const buildingTypes = [
-  { title: "Nhà phố", image: img.typeTownhouse },
-  { title: "Biệt thự", image: img.typeVilla },
-  { title: "Khách sạn – Resort", image: img.typeHotel },
-  { title: "Chung cư", image: img.typeApartment },
-  { title: "Nhà máy – Kho xưởng", image: img.typeFactory },
-  { title: "Viện dưỡng lão", image: img.typeElderly },
-  { title: "Nhà trẻ – Trường học", image: img.typeSchool },
-  { title: "Phòng khám – Bệnh viện", image: img.typeHospital },
+  { title: "Nhà phố", image: img.typeTownhouse, slug: "nha-pho" },
+  { title: "Biệt thự", image: img.typeVilla, slug: "biet-thu" },
+  { title: "Khách sạn – Resort", image: img.typeHotel, slug: "khach-san" },
+  { title: "Chung cư", image: img.typeApartment, slug: "chung-cu" },
+  { title: "Nhà máy – Kho xưởng", image: img.typeFactory, slug: "nha-may" },
+  { title: "Viện dưỡng lão", image: img.typeElderly, slug: "vien-duong-lao" },
+  { title: "Nhà trẻ – Trường học", image: img.typeSchool, slug: "nha-tre" },
+  { title: "Phòng khám – Bệnh viện", image: img.typeHospital, slug: "benh-vien" },
 ]
 
 const companyLinks: NavLink[] = [
@@ -91,7 +93,6 @@ export const vi: Content = {
     language: "Ngôn ngữ",
     openMenu: "Mở menu",
     closeMenu: "Đóng menu",
-    closeNotice: "Đóng thông báo",
     backToTop: "Lên đầu trang",
     hotline: "Hotline",
     overviewSuffix: " – Tổng quan",
@@ -109,34 +110,27 @@ export const vi: Content = {
   nav: [
     { label: "Trang chủ", href: "/vi" },
     {
-      label: "Giới thiệu công ty",
+      label: "Giới thiệu",
+      menuTitle: "Giới thiệu công ty",
       href: "#cong-ty",
       children: companyLinks,
       image: img.navCompany,
     },
     {
-      label: "Lĩnh vực hoạt động",
+      label: "Lĩnh vực",
+      menuTitle: "Lĩnh vực hoạt động",
       href: "#giai-phap",
       children: services.map((s) => ({ label: s.title, href: "#giai-phap" })),
       image: img.navSolutions,
     },
     {
-      label: "Danh mục kiến trúc",
+      label: "Danh mục",
+      menuTitle: "Danh mục kiến trúc",
       href: "#cong-trinh",
-      children: [
-        { label: "Nhà phố", href: "#cong-trinh" },
-        { label: "Biệt thự", href: "#cong-trinh" },
-        { label: "Khách sạn", href: "#cong-trinh" },
-        { label: "Chung cư", href: "#cong-trinh" },
-        { label: "Nhà máy", href: "#cong-trinh" },
-        { label: "Viện dưỡng lão", href: "#cong-trinh" },
-        { label: "Nhà trẻ", href: "#cong-trinh" },
-        { label: "Phòng khám tư nhân", href: "#cong-trinh" },
-        { label: "Bệnh viện", href: "#cong-trinh" },
-      ],
+      children: buildingTypeLinks("vi"),
       image: img.navTypes,
     },
-    { label: "Thông tin tuyển dụng", href: "#noi-bat" },
+    { label: "Tuyển dụng", href: "#noi-bat" },
     { label: "Liên hệ", href: "/vi/lien-he" },
   ],
   sideTabs: ["Hồ sơ năng lực · Liên hệ", "Sự kiện", "Dự án"],
@@ -151,12 +145,6 @@ export const vi: Content = {
       { src: img.heroTowers, alt: "Các tòa nhà cao tầng vươn lên bầu trời" },
       { src: img.heroFacade, alt: "Kiến trúc hiện đại với mặt đứng nhiều tầng" },
     ],
-    notice: {
-      tag: "Sự kiện",
-      title: "Triển lãm công trình TRANEX 2026",
-      image: img.notice,
-      href: "/vi/su-kien/trien-lam-tranex-2026-ha-noi",
-    },
   },
   news: {
     title: "Tin tức",

@@ -19,7 +19,8 @@
     "next-themes": "^0.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "three": "0.180.0"
+    "three": "0.180.0",
+    "web-ifc": "0.0.81"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",

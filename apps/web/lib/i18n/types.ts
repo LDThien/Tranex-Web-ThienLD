@@ -9,6 +9,8 @@ export const hasLocale = (value: string): value is Locale =>
 export type NavLink = { label: string; href: string }
 export type NavItem = NavLink & {
   children?: NavLink[]
+  /** Mega menu heading; defaults to `label` + `ui.overviewSuffix`. */
+  menuTitle?: string
   /** Image shown on the left of the mega menu panel. */
   image?: string
   /** Shows an "opens elsewhere" icon. */
@@ -41,7 +43,6 @@ export type Content = {
     language: string
     openMenu: string
     closeMenu: string
-    closeNotice: string
     backToTop: string
     hotline: string
     /** Appended to a nav label for the mega menu overview link. */
@@ -66,7 +67,6 @@ export type Content = {
     titleLines: string[]
     description: string
     images: { src: string; alt: string }[]
-    notice: { tag: string; title: string; image: string; href: string }
   }
   news: { title: string; items: { date: string; tag: string; title: string }[] }
   events: { title: string }
@@ -113,7 +113,8 @@ export type Content = {
     title: string
     sub: string
     viewAll: string
-    items: { title: string; image: string }[]
+    /** Category page slug, /[lang]/danh-muc/[slug]. */
+    items: { title: string; image: string; slug: string }[]
   }
   support: { title: string; description: string; icon: Icon }[]
   about: {

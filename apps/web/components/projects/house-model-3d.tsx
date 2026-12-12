@@ -1,18 +1,15 @@
 "use client"
 
-import {
-  Box,
-  ChevronDown,
-  Layers,
-  RotateCcw,
-  SlidersHorizontal,
-  X,
-} from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo } from "react"
 import type * as THREE_NS from "three"
 
-import { cn } from "@workspace/ui/lib/utils"
-
+import {
+  LAYERS,
+  type Mount,
+  ModelViewer,
+  type Selected,
+  type ViewerApi,
+} from "@/components/projects/model-viewer"
 import {
   buildHouse,
   componentKey,
@@ -21,7 +18,6 @@ import {
   GROUND_LEVEL,
   type HouseModel,
   type HouseSpec,
-  type Info,
   type Layer,
   type MatKey,
   modelText,
@@ -30,24 +26,11 @@ import {
 import type { Locale } from "@/lib/i18n/types"
 
 type Three = typeof THREE_NS
-type Selected = { info: Info; layer: Layer } | null
-type Api = {
-  setLayer: (layer: Layer, visible: boolean) => void
-  setXray: (on: boolean) => void
-  reset: () => void
-  clear: () => void
-}
-
-const LAYERS: Layer[] = ["arch", "struct", "mep"]
-const LAYER_COLOR: Record<Layer, string> = {
-  arch: "#d99a2b",
-  struct: "#7c8a96",
-  mep: "#2b78e4",
-}
+type Api = ViewerApi
 
 /**
  * Interactive three.js model of a project's house, generated from its spec:
- * RC frame (footings, columns, beams, slabs), architecture and exposed MEP
+ * RC frame (columns, beams, slabs), architecture and exposed MEP
  * water piping. Top-right panel toggles layers; clicking a component shows
  * its size and material.
  */
@@ -63,260 +46,17 @@ export function HouseModel3D({
 }) {
   const txt = modelText(locale, name)
   const model = useMemo(() => buildHouse(locale, spec), [locale, spec])
-  const hostRef = useRef<HTMLDivElement>(null)
-  const apiRef = useRef<Api | null>(null)
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
-  const [visible, setVisible] = useState<Record<Layer, boolean>>({
-    arch: true,
-    struct: true,
-    mep: true,
-  })
-  const [xray, setXray] = useState(false)
-  const [selected, setSelected] = useState<Selected>(null)
-  /** Control panel (layers + info) visibility, toggled by the tab bar. */
-  const [panelOpen, setPanelOpen] = useState(true)
-  // Phones: start collapsed so the model is not covered.
-  useEffect(() => {
-    if (window.matchMedia("(max-width: 767px)").matches) setPanelOpen(false)
-  }, [])
   const counts = useMemo(() => countByLayer(model.els), [model])
-
-  useEffect(() => {
-    let disposed = false
-    let cleanup = () => {}
-    setStatus("loading")
-    setSelected(null)
-    ;(async () => {
-      try {
-        const THREE = await import("three")
-        const { OrbitControls } =
-          await import("three/examples/jsm/controls/OrbitControls.js")
-        if (disposed || !hostRef.current) return
-        const { dispose, api } = mountScene(
-          THREE,
-          OrbitControls,
-          hostRef.current,
-          model,
-          (sel) => {
-            setSelected(sel)
-            // picking a component re-opens the panel so its info is visible
-            if (sel) setPanelOpen(true)
-          }
-        )
-        cleanup = dispose
-        apiRef.current = api
-        setVisible({ arch: true, struct: true, mep: true })
-        setXray(false)
-        setStatus("ready")
-      } catch {
-        if (!disposed) setStatus("error")
-      }
-    })()
-    return () => {
-      disposed = true
-      cleanup()
-      apiRef.current = null
-    }
-  }, [model])
-
-  const toggleLayer = (layer: Layer) => {
-    const next = !visible[layer]
-    setVisible((v) => ({ ...v, [layer]: next }))
-    apiRef.current?.setLayer(layer, next)
-    if (!next && selected?.layer === layer) {
-      apiRef.current?.clear()
-    }
-  }
-
-  return (
-    <div className="relative h-[520px] overflow-hidden rounded-[8px] border border-neutral-200 bg-[linear-gradient(180deg,#cfe3f3_0%,#eef4f8_55%,#f4f6f3_100%)] md:h-[clamp(480px,calc(100svh-150px),720px)]">
-      <div
-        ref={hostRef}
-        role="img"
-        aria-label={txt.canvasLabel}
-        className="absolute inset-0 [&>canvas]:block [&>canvas]:h-full [&>canvas]:w-full"
-      />
-
-      {status !== "ready" && (
-        <div className="absolute inset-0 grid place-items-center px-6 text-center text-[15px] font-bold text-neutral-600">
-          {status === "loading" ? (
-            <span className="flex items-center gap-3">
-              <span className="size-5 animate-spin rounded-full border-2 border-brand border-t-transparent" />
-              {txt.loading}
-            </span>
-          ) : (
-            txt.error
-          )}
-        </div>
-      )}
-
-      {/* Control column (top-right): a tab bar that shows/hides the layer
-          panel and the component info card */}
-      <div className="pointer-events-none absolute top-3 right-3 bottom-3 flex w-[230px] flex-col items-end gap-2.5 sm:top-4 sm:right-4 sm:bottom-4 sm:w-[270px] lg:w-[290px] [&>*]:pointer-events-auto">
-        <button
-          type="button"
-          onClick={() => setPanelOpen((o) => !o)}
-          aria-expanded={panelOpen}
-          aria-controls="bim-panel"
-          aria-label={panelOpen ? txt.hidePanel : txt.showPanel}
-          className={cn(
-            "flex shrink-0 items-center gap-2.5 rounded-[6px] px-4 py-2.5 text-[14px] font-bold shadow-lg ring-1 ring-black/5 transition-colors",
-            panelOpen
-              ? "w-full bg-brand-dark text-white hover:bg-brand"
-              : "bg-white/95 text-neutral-800 backdrop-blur hover:text-brand"
-          )}
-        >
-          <SlidersHorizontal
-            className={cn(
-              "size-4",
-              panelOpen ? "text-brand-lime" : "text-brand"
-            )}
-            aria-hidden="true"
-          />
-          <span className="flex-1 text-left">{txt.panelToggle}</span>
-          <ChevronDown
-            className={cn(
-              "size-4 transition-transform duration-300",
-              panelOpen && "rotate-180"
-            )}
-            aria-hidden="true"
-          />
-        </button>
-
-        <div
-          id="bim-panel"
-          hidden={!panelOpen}
-          className="flex min-h-0 w-full flex-col gap-2.5 [&:not([hidden])]:animate-in [&:not([hidden])]:fade-in-0 [&:not([hidden])]:slide-in-from-top-1"
-        >
-          <div className="shrink-0 rounded-[6px] bg-white/95 p-4 shadow-lg ring-1 ring-black/5 backdrop-blur">
-            <p className="flex items-center gap-2 text-[14px] font-bold text-neutral-800">
-              <Layers className="size-4 text-brand" aria-hidden="true" />
-              {txt.panelTitle}
-            </p>
-            <ul className="mt-2.5 space-y-0.5">
-              {LAYERS.map((layer) => (
-                <li key={layer}>
-                  <label className="flex cursor-pointer items-center gap-3 rounded-[4px] px-2 py-1 hover:bg-neutral-100">
-                    <input
-                      type="checkbox"
-                      checked={visible[layer]}
-                      onChange={() => toggleLayer(layer)}
-                      disabled={status !== "ready"}
-                      className="size-4 accent-[#138a4c]"
-                    />
-                    <span
-                      className="size-3 shrink-0 rounded-[2px]"
-                      style={{ background: LAYER_COLOR[layer] }}
-                      aria-hidden="true"
-                    />
-                    <span className="flex-1 text-[14px] font-bold text-neutral-800">
-                      {txt.layers[layer]}
-                    </span>
-                    <span className="font-en text-[12px] text-neutral-500">
-                      {counts[layer]}
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-2.5 space-y-2 border-t border-neutral-200 pt-2.5">
-              <label className="flex cursor-pointer items-center gap-3 px-2 text-[13px] font-bold text-neutral-700">
-                <input
-                  type="checkbox"
-                  checked={xray}
-                  disabled={status !== "ready"}
-                  onChange={(e) => {
-                    setXray(e.target.checked)
-                    apiRef.current?.setXray(e.target.checked)
-                  }}
-                  className="size-4 accent-[#138a4c]"
-                />
-                {txt.xray}
-              </label>
-              <button
-                type="button"
-                onClick={() => apiRef.current?.reset()}
-                disabled={status !== "ready"}
-                className="flex w-full items-center justify-center gap-2 rounded-[4px] border border-neutral-300 py-2 text-[13px] font-bold text-neutral-700 transition-colors hover:border-brand hover:text-brand disabled:opacity-50"
-              >
-                <RotateCcw className="size-3.5" aria-hidden="true" />
-                {txt.reset}
-              </button>
-            </div>
-          </div>
-
-          {/* Component info */}
-          <div
-            className={cn(
-              "min-h-0 w-full shrink overflow-y-auto overscroll-contain rounded-[6px] bg-white/95 p-4 shadow-lg ring-1 ring-black/5 backdrop-blur"
-            )}
-            aria-live="polite"
-          >
-            {selected ? (
-              <>
-                <div className="flex items-start justify-between gap-2">
-                  <span
-                    className="rounded-[3px] px-2 py-0.5 text-[11px] font-bold text-white"
-                    style={{ background: LAYER_COLOR[selected.layer] }}
-                  >
-                    {txt.layers[selected.layer]}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => apiRef.current?.clear()}
-                    aria-label={txt.close}
-                    className="-m-1 grid size-6 place-items-center rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800"
-                  >
-                    <X className="size-4" />
-                  </button>
-                </div>
-                <p className="mt-2 text-[16px] leading-snug font-bold text-neutral-900">
-                  {selected.info.name}
-                </p>
-                <dl className="mt-2 space-y-1 text-[13px] leading-snug">
-                  <Row label={txt.fields.size} value={selected.info.size} />
-                  <Row
-                    label={txt.fields.material}
-                    value={selected.info.material}
-                  />
-                  {selected.info.spec && (
-                    <Row label={txt.fields.spec} value={selected.info.spec} />
-                  )}
-                  {selected.info.location && (
-                    <Row
-                      label={txt.fields.location}
-                      value={selected.info.location}
-                    />
-                  )}
-                </dl>
-              </>
-            ) : (
-              <p className="flex items-center gap-2 text-[13px] text-neutral-500">
-                <Box className="size-4 shrink-0" aria-hidden="true" />
-                {txt.empty}
-              </p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Hint */}
-      <p className="pointer-events-none absolute bottom-3 left-3 hidden max-w-[calc(100%-310px)] rounded-full bg-black/55 px-4 py-1.5 text-[12px] font-bold text-white backdrop-blur md:block">
-        {txt.hint}
-      </p>
-    </div>
+  const mount = useCallback<Mount>(
+    async (host, onSelect) => {
+      const THREE = await import("three")
+      const { OrbitControls } =
+        await import("three/examples/jsm/controls/OrbitControls.js")
+      return mountScene(THREE, OrbitControls, host, model, onSelect)
+    },
+    [model]
   )
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="grid grid-cols-[76px_1fr] gap-2">
-      <dt className="pt-px text-[11px] font-bold tracking-wide text-neutral-500 uppercase">
-        {label}
-      </dt>
-      <dd className="text-neutral-800">{value}</dd>
-    </div>
-  )
+  return <ModelViewer txt={txt} counts={counts} mount={mount} />
 }
 
 /* ------------------------------------------------------------------ */
@@ -330,8 +70,8 @@ function mountScene(
   model: HouseModel,
   onSelect: (s: Selected) => void
 ): { dispose: () => void; api: Api } {
-  const { els, grid, house, site } = model
-  // Model extents drive the camera, ground, shadows and grid.
+  const { els, house, site } = model
+  // Model extents drive the camera, ground and shadows.
   const cx = (site.min[0] + site.max[0]) / 2
   const cz = (site.min[2] + site.max[2]) / 2
   const siteW = site.max[0] - site.min[0]
@@ -403,8 +143,6 @@ function mountScene(
     roofSlab: std("#b9bbb7", { roughness: 0.92 }),
     roofWhite: std("#f3f2ee", { roughness: 0.9 }),
     roofDark: std("#2c2e30", { roughness: 0.7 }),
-    footing: std("#a6a9a3", { roughness: 0.95 }),
-    lean: std("#8d8f89", { roughness: 1 }),
     white: std("#f4f2ec", { roughness: 0.95 }),
     beige: std("#e2d3b9", { roughness: 0.9 }),
     stone: std("#b9a890", { roughness: 0.9 }),
@@ -805,63 +543,6 @@ function mountScene(
   ground.receiveShadow = true
   scene.add(ground)
 
-  // Structural grid lines + bubbles (part of the structure layer, not pickable)
-  const gridGroup = new THREE.Group()
-  groups.struct.add(gridGroup)
-  const lineMat = new THREE.LineDashedMaterial({
-    color: "#c0392b",
-    dashSize: 0.3,
-    gapSize: 0.18,
-  })
-  const y = GROUND_LEVEL + 0.01
-  const bubble = (label: string, pos: V3) => {
-    const c = document.createElement("canvas")
-    c.width = c.height = 128
-    const ctx = c.getContext("2d")!
-    ctx.fillStyle = "#ffffff"
-    ctx.strokeStyle = "#c0392b"
-    ctx.lineWidth = 8
-    ctx.beginPath()
-    ctx.arc(64, 64, 54, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.stroke()
-    ctx.fillStyle = "#c0392b"
-    ctx.font = "bold 64px sans-serif"
-    ctx.textAlign = "center"
-    ctx.textBaseline = "middle"
-    ctx.fillText(label, 64, 68)
-    const tex = new THREE.CanvasTexture(c)
-    tex.colorSpace = THREE.SRGBColorSpace
-    const s = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: tex, depthTest: false })
-    )
-    s.scale.set(0.6, 0.6, 1)
-    s.position.set(...pos)
-    s.renderOrder = 10
-    gridGroup.add(s)
-  }
-  const line = (a: V3, b: V3) => {
-    const l = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(...a),
-        new THREE.Vector3(...b),
-      ]),
-      lineMat
-    )
-    l.computeLineDistances()
-    gridGroup.add(l)
-  }
-  const [hx0, , hz0] = house.min
-  const [hx1, , hz1] = house.max
-  grid.xs.forEach((x, i) => {
-    line([x, y, hz0 - 1.9], [x, y, hz1 + 1.9])
-    bubble(grid.xNames[i]!, [x, y + 0.3, hz1 + 2.3])
-  })
-  grid.zs.forEach((z, j) => {
-    line([hx0 - 1.9, y, z], [hx1 + 1.9, y, z])
-    bubble(grid.zNames[j]!, [hx0 - 2.3, y + 0.3, z])
-  })
-
   /* ---------- selection ---------- */
   const hlCache = new Map<THREE_NS.Material, THREE_NS.Material>()
   const highlight = (mat: THREE_NS.Material) => {
@@ -915,7 +596,12 @@ function mountScene(
     // In x-ray mode, see-through walls/roof should not block what is behind them.
     const hit =
       (xrayOn && hits.find((h) => !h.object.userData.seeThrough)) || hits[0]
-    return hit?.object as THREE_NS.Mesh | undefined
+    const mesh = hit?.object as THREE_NS.Mesh | undefined
+    // Structural components show no info card: clicking one just clears
+    // the selection.
+    if (mesh && elByKey.get(mesh.userData.key as string)?.layer === "struct")
+      return undefined
+    return mesh
   }
 
   let down: { x: number; y: number } | null = null
@@ -1045,13 +731,9 @@ function mountScene(
       const mats = ([] as THREE_NS.Material[]).concat(
         (mesh.material as THREE_NS.Material) ?? []
       )
-      for (const m of mats) {
-        ;(m as THREE_NS.SpriteMaterial).map?.dispose()
-        m.dispose()
-      }
+      for (const m of mats) m.dispose()
     })
     for (const m of hlCache.values()) m.dispose()
-    lineMat.dispose()
     renderer.dispose()
     el.remove()
   }

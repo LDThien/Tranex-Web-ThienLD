@@ -1,7 +1,7 @@
 "use client"
 
 import { ChevronDown, ChevronLeft, ChevronRight, Search } from "lucide-react"
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import { cn } from "@workspace/ui/lib/utils"
 
@@ -55,6 +55,19 @@ export function ProjectExplorer({
   const [applied, setApplied] = useState<Criteria>(EMPTY)
   const [page, setPage] = useState(1)
   const listRef = useRef<HTMLHeadingElement>(null)
+
+  // "?loai=townhouse" (from a category page) pre-selects that building type
+  // and scrolls to the results.
+  useEffect(() => {
+    const cat = new URLSearchParams(window.location.search).get("loai")
+    if (!cat || !filters.categories.some((o) => o.id === cat)) return
+    const c = { ...EMPTY, category: cat }
+    setDraft(c)
+    setApplied(c)
+    requestAnimationFrame(() =>
+      listRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    )
+  }, [filters.categories])
 
   const results = useMemo(
     () => projects.filter((p) => matches(p, applied)),

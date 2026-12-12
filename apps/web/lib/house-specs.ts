@@ -47,7 +47,6 @@ const specs: Record<string, HouseSpec> = {
     ],
     doors: [{ block: 0, side: "front", pos: 0.9, width: 0.95, kind: "wood" }],
     decks: [{ x: [4.8, 13.2], z: [7.2, 9.6], mat: "wood" }],
-    trees: [{ x: -2.6, z: -2.2, h: 12, r: 4.6 }],
     stair: { x: 5.6, z: 5.6, axis: "x" },
     core: { block: 0, x: 3.6 },
     kitchen: { x: [9.6, 12.6] },

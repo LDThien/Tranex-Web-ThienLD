@@ -133,7 +133,7 @@ export function BuildingTypes({ t }: { t: Content }) {
           {buildingTypes.items.map((b, i) => (
             <Reveal as="li" key={b.title} delay={(i % 4) * 80}>
               <Link
-                href="#cong-trinh"
+                href={`/${t.locale}/danh-muc/${b.slug}`}
                 className="group relative block aspect-square overflow-hidden rounded-[6px] bg-neutral-200"
               >
                 <Image

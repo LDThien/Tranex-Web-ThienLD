@@ -1,3 +1,5 @@
+import { buildingTypeLinks } from "@/lib/building-types"
+
 import { img } from "./images"
 import type { Content, NavLink } from "./types"
 import { vi } from "./vi"
@@ -78,7 +80,6 @@ export const ja: Content = {
     language: "言語",
     openMenu: "メニューを開く",
     closeMenu: "メニューを閉じる",
-    closeNotice: "お知らせを閉じる",
     backToTop: "ページの先頭へ",
     hotline: "お電話",
     overviewSuffix: "トップ",
@@ -110,17 +111,7 @@ export const ja: Content = {
     {
       label: "建築カテゴリー",
       href: "#cong-trinh",
-      children: [
-        { label: "タウンハウス", href: "#cong-trinh" },
-        { label: "邸宅・ヴィラ", href: "#cong-trinh" },
-        { label: "ホテル", href: "#cong-trinh" },
-        { label: "マンション", href: "#cong-trinh" },
-        { label: "工場", href: "#cong-trinh" },
-        { label: "高齢者施設", href: "#cong-trinh" },
-        { label: "保育園・幼稚園", href: "#cong-trinh" },
-        { label: "クリニック", href: "#cong-trinh" },
-        { label: "病院", href: "#cong-trinh" },
-      ],
+      children: buildingTypeLinks("ja"),
       image: img.navTypes,
     },
     { label: "採用情報", href: "#noi-bat" },
@@ -138,12 +129,6 @@ export const ja: Content = {
       { src: img.heroTowers, alt: "空へ伸びる高層ビル群" },
       { src: img.heroFacade, alt: "多層のファサードを持つ現代建築" },
     ],
-    notice: {
-      tag: "イベント",
-      title: "TRANEX建築展示会2026",
-      image: img.notice,
-      href: "/ja/su-kien/trien-lam-tranex-2026-ha-noi",
-    },
   },
   news: {
     title: "ニュース",

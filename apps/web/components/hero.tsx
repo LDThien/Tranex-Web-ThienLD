@@ -1,28 +1,18 @@
 "use client"
 
-import { X } from "lucide-react"
 import Image from "next/image"
-import Link from "next/link"
 import { useEffect, useState } from "react"
 
 import { cn } from "@workspace/ui/lib/utils"
 
-import { ArrowBox, Lines, Tag } from "@/components/brand"
+import { Lines } from "@/components/brand"
 import type { Content } from "@/lib/i18n/types"
 
 const INTERVAL = 7000
 
-export function Hero({
-  hero,
-  closeLabel,
-}: {
-  hero: Content["hero"]
-  closeLabel: string
-}) {
+export function Hero({ hero }: { hero: Content["hero"] }) {
   const heroImages = hero.images
-  const heroNotice = hero.notice
   const [index, setIndex] = useState(0)
-  const [noticeOpen, setNoticeOpen] = useState(true)
 
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
@@ -98,40 +88,6 @@ export function Hero({
           </span>
         </span>
       </div>
-
-      {/* Floating notice card */}
-      {noticeOpen && (
-        <div className="absolute bottom-8 left-6 hidden w-52 bg-white p-1.5 shadow-xl md:block lg:left-8">
-          <button
-            type="button"
-            onClick={() => setNoticeOpen(false)}
-            aria-label={closeLabel}
-            className="absolute -top-3 -right-3 z-10 grid size-6 place-items-center rounded-full bg-brand-deep text-white"
-          >
-            <X className="size-3.5" />
-          </button>
-          <Link href={heroNotice.href} className="group block">
-            <span className="relative block aspect-[16/9] overflow-hidden">
-              <Image
-                src={heroNotice.image}
-                alt=""
-                fill
-                sizes="208px"
-                className="object-cover"
-              />
-            </span>
-            <span className="mt-2 block px-1">
-              <Tag>{heroNotice.tag}</Tag>
-            </span>
-            <span className="mt-1.5 flex items-end justify-between gap-2 px-1 pb-1">
-              <span className="text-[14px] leading-snug font-bold text-neutral-800">
-                {heroNotice.title}
-              </span>
-              <ArrowBox />
-            </span>
-          </Link>
-        </div>
-      )}
     </section>
   )
 }

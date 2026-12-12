@@ -142,7 +142,10 @@ export function SiteHeader({
                     )}
                     <NavTrigger
                       item={item}
-                      isActive={item.href === activeHref}
+                      isActive={
+                        item.href === activeHref ||
+                        !!item.children?.some((c) => c.href === activeHref)
+                      }
                       open={mega === i}
                       onDark={onDark}
                       onOpen={() => setMega(item.children ? i : null)}
@@ -299,8 +302,7 @@ function MegaPanel({
             className="group flex items-center justify-between gap-4 border-b border-neutral-800 pb-4"
           >
             <span className="text-[23px] leading-snug font-bold text-neutral-800 group-hover:text-brand">
-              {item.label}
-              {ui.overviewSuffix}
+              {item.menuTitle ?? item.label + ui.overviewSuffix}
             </span>
             <ArrowBox className="size-6" />
           </Link>
