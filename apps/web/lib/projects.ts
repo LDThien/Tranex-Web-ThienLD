@@ -51,6 +51,8 @@ type ProjectRaw = {
   structure: L
   tags: TagId[]
   image: string
+  /** More photos for the detail page gallery (Unsplash ids), after `image`. */
+  gallery?: string[]
   isNew?: boolean
   /** Shown in the "pickup" carousel. */
   pickup?: boolean
@@ -66,6 +68,12 @@ const projects: ProjectRaw[] = [
     structure: { vi: "Bê tông cốt thép · 2 tầng", ja: "鉄筋コンクリート造 2階建" },
     tags: ["wood", "garden", "designBuild"],
     image: unsplash("photo-1600585154340-be6161a56a0c"),
+    gallery: [
+      "photo-1600566753190-17f0baa2a6c3",
+      "photo-1628744448840-55bdb2497bd4",
+      "photo-1600573472592-401b489a3cdc",
+      "photo-1600047509807-ba8f99d2cdde",
+    ],
     isNew: true,
     pickup: true,
   },
@@ -254,6 +262,8 @@ export type Project = {
   image: string
   /** Higher-resolution source for the detail page. */
   imageLarge: string
+  /** Detail page photos, main photo first. */
+  gallery: { src: string; thumb: string }[]
   region: string
   isNew: boolean
   pickup: boolean
@@ -275,9 +285,28 @@ const localize = (p: ProjectRaw, locale: Locale): Project => ({
   tags: p.tags.map((t) => tags[t][locale]),
   image: p.image,
   imageLarge: p.image.replace("w=900", "w=1800"),
+  gallery: galleryOf(p),
   isNew: !!p.isNew,
   pickup: !!p.pickup,
 })
+
+const GALLERY_MIN = 4
+
+/**
+ * Main photo, then the project's own extra photos. Placeholder data: projects
+ * without enough photos borrow the main photos of others in the same
+ * category, so every gallery can be browsed — replace with real photos.
+ */
+function galleryOf(p: ProjectRaw): Project["gallery"] {
+  const big = (src: string) => src.replace("w=900", "w=1800")
+  const srcs = [p.image, ...(p.gallery ?? []).map((id) => unsplash(id))]
+  for (const o of projects) {
+    if (srcs.length >= GALLERY_MIN) break
+    if (o.id !== p.id && o.category === p.category && !srcs.includes(o.image))
+      srcs.push(o.image)
+  }
+  return srcs.map((src) => ({ src: big(src), thumb: src.replace("w=900", "w=320") }))
+}
 
 export function getProjects(locale: Locale): Project[] {
   return projects.map((p) => localize(p, locale))

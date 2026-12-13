@@ -231,6 +231,9 @@ export type IfcElement = {
   meshes: THREE_NS.Mesh[]
 }
 
+/** A storey that has drawn elements; elevation is world Y in metres. */
+export type IfcStorey = { name: string; elevation: number }
+
 export type IfcScene = {
   /** Holds one group per layer (`groups`). */
   root: THREE_NS.Group
@@ -238,6 +241,8 @@ export type IfcScene = {
   /** Every drawn product, by IFC expressID. */
   elements: Map<number, IfcElement>
   counts: Record<Layer, number>
+  /** Storeys with visible elements, lowest first (for floor plans). */
+  storeys: IfcStorey[]
   /** World-space bounds of the whole model (metres, Y up). */
   box: THREE_NS.Box3
   /** Name, size, material, type and storey of a product. */
@@ -251,6 +256,8 @@ export type LoadIfcOptions = {
   /** Folder serving web-ifc.wasm, with trailing slash (browser only). */
   wasmPath?: string
   onProgress?: (done: number, total: number) => void
+  /** Storey names whose elements are left out, e.g. ["MÓNG"] for foundations. */
+  hideStoreys?: string[]
 }
 
 type Ref = { value: number } | null | undefined
@@ -263,7 +270,7 @@ const str = (v: unknown) =>
 export async function loadIfc(
   THREE: Three,
   data: Uint8Array,
-  { locale, wasmPath, onProgress }: LoadIfcOptions
+  { locale, wasmPath, onProgress, hideStoreys }: LoadIfcOptions
 ): Promise<IfcScene> {
   const WebIFC = await import("web-ifc")
   const api: IfcAPI = new WebIFC.IfcAPI()
@@ -351,6 +358,45 @@ export async function loadIfc(
     for (const o of rel.RelatedObjects ?? []) typeOf.set(refId(o), t)
   }
 
+  // Spatial container walked up to its IfcBuildingStorey (elements may sit
+  // in a space, or be parts aggregated into a contained element).
+  const storeyIds = new Set(idsOf(WebIFC.IFCBUILDINGSTOREY))
+  const storeyIdOf = (id: number): number => {
+    let cur = id
+    for (let guard = 0; guard < 16 && cur; guard++) {
+      let s = containerOf.get(cur)
+      if (s) {
+        for (let up = 0; up < 8 && s && !storeyIds.has(s); up++)
+          s = parentOf.get(s) ?? 0
+        return s && storeyIds.has(s) ? s : 0
+      }
+      cur = parentOf.get(cur) ?? 0
+    }
+    return 0
+  }
+
+  // Project length unit → metres (storey elevations are stored in it).
+  const lengthScale = (): number => {
+    const prefix: Record<string, number> = { MILLI: 1e-3, CENTI: 1e-2, DECI: 0.1, KILO: 1e3 }
+    for (const pid of idsOf(WebIFC.IFCPROJECT)) {
+      const units = line(refId(line(pid).UnitsInContext))
+      for (const u of units?.Units ?? []) {
+        const unit = line(refId(u))
+        if (unit?.UnitType?.value !== "LENGTHUNIT") continue
+        if (unit.ConversionFactor) {
+          const v = line(refId(unit.ConversionFactor))?.ValueComponent?.value
+          return typeof v === "number" ? v : 1
+        }
+        return prefix[String(unit.Prefix?.value ?? "")] ?? 1
+      }
+    }
+    return 1
+  }
+
+  const hidden = new Set((hideStoreys ?? []).map((s) => s.trim().toUpperCase()))
+  const isHidden = (id: number) =>
+    hidden.size > 0 && hidden.has(storeyOf(id).toUpperCase())
+
   const layerOf = (id: number, type: string): Layer => {
     const parent = parentOf.get(id)
     if (parent) {
@@ -420,7 +466,7 @@ export async function loadIfc(
   api.StreamAllMeshes(modelID, (flat, index, total) => {
     const id = flat.expressID
     const type = typeName(id)
-    if (!SKIP.has(type)) {
+    if (!SKIP.has(type) && !isHidden(id)) {
       const layer = layerOf(id, type)
       let el = elements.get(id)
       if (!el) {
@@ -447,6 +493,23 @@ export async function loadIfc(
   })
 
   root.updateMatrixWorld(true)
+
+  // Storeys that ended up with elements, at their elevation in metres.
+  // COORDINATE_TO_ORIGIN only recentres the plan here: checked against door
+  // sills, the unit-scaled Elevation already matches world Y.
+  const perStorey = new Map<number, number>()
+  for (const id of elements.keys()) {
+    const s = storeyIdOf(id)
+    if (s) perStorey.set(s, (perStorey.get(s) ?? 0) + 1)
+  }
+  const scale = lengthScale()
+  const storeys: IfcStorey[] = [...perStorey.keys()]
+    .map((s) => {
+      const l = line(s)
+      const elev = typeof l.Elevation?.value === "number" ? l.Elevation.value : 0
+      return { name: str(l.LongName) || str(l.Name), elevation: elev * scale }
+    })
+    .sort((a, b) => a.elevation - b.elevation)
   const box = new THREE.Box3().setFromObject(root)
   const counts = { arch: 0, struct: 0, mep: 0 }
   for (const el of elements.values()) counts[el.layer]++
@@ -514,5 +577,5 @@ export async function loadIfc(
     api.CloseModel(modelID)
   }
 
-  return { root, groups, elements, counts, box, getInfo, dispose }
+  return { root, groups, elements, counts, storeys, box, getInfo, dispose }
 }

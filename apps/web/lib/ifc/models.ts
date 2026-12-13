@@ -5,10 +5,18 @@
  *
  * Check a file first with:  node scripts/ifc-summary.mjs public/models/<file>.ifc
  */
-const IFC_MODELS: Partial<Record<string, string>> = {
-  // "nha-vuon-op-go-thao-dien": "/models/nha-vuon-op-go-thao-dien.ifc",
+export type IfcModel = {
+  /** Path under /public. */
+  src: string
+  /** Storeys left out of the view (by IFC storey name), e.g. foundations. */
+  hideStoreys?: string[]
 }
 
-export function getProjectIfc(projectId: string): string | undefined {
+const IFC_MODELS: Partial<Record<string, IfcModel>> = {
+  // Revit 2023 export (IFC2X3) of the timber-clad garden house
+  "nha-vuon-op-go-thao-dien": { src: "/models/moon-house.ifc", hideStoreys: ["MÓNG"] },
+}
+
+export function getProjectIfc(projectId: string): IfcModel | undefined {
   return IFC_MODELS[projectId]
 }

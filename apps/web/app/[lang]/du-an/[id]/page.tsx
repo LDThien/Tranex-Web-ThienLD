@@ -1,6 +1,5 @@
 import { ArrowLeft } from "lucide-react"
 import type { Metadata } from "next"
-import Image from "next/image"
 import Link from "next/link"
 import { notFound } from "next/navigation"
 
@@ -10,6 +9,7 @@ import { container, SectionHeading } from "@/components/brand"
 import { ContactCta } from "@/components/home/contact-cta"
 import { HouseModel3D } from "@/components/projects/house-model-3d"
 import { IfcModel3D } from "@/components/projects/ifc-model-3d"
+import { ProjectGallery } from "@/components/projects/project-gallery"
 import { ProjectCard } from "@/components/projects/project-card"
 import { SideTabs } from "@/components/side-tabs"
 import { SiteFooter } from "@/components/site-footer"
@@ -52,7 +52,7 @@ export default async function ProjectDetailPage({ params }: Props) {
   const listHref = `/${lang}/du-an`
   const related = getRelatedProjects(lang, id)
   const model = modelText(lang, project.name)
-  const ifcSrc = getProjectIfc(id)
+  const ifc = getProjectIfc(id)
 
   const info: [string, React.ReactNode][] = [
     [d.fields.category, project.category],
@@ -101,8 +101,13 @@ export default async function ProjectDetailPage({ params }: Props) {
             there is one, otherwise a model generated from its house spec */}
         <section aria-label={model.title} className="bg-white pt-12 lg:pt-16">
           <div className={container}>
-            {ifcSrc ? (
-              <IfcModel3D locale={lang} src={ifcSrc} name={project.name} />
+            {ifc ? (
+              <IfcModel3D
+                locale={lang}
+                src={ifc.src}
+                hideStoreys={ifc.hideStoreys}
+                name={project.name}
+              />
             ) : (
               <HouseModel3D locale={lang} spec={getHouseSpec(id)} name={project.name} />
             )}
@@ -133,15 +138,15 @@ export default async function ProjectDetailPage({ params }: Props) {
                 ))}
               </dl>
             </div>
-            <div className="relative aspect-[4/3] overflow-hidden rounded-[10px] bg-neutral-100 lg:aspect-auto">
-              <Image
-                src={project.imageLarge}
-                alt={project.name}
-                fill
-                sizes="(min-width: 1024px) 50vw, 100vw"
-                className="object-cover"
-              />
-            </div>
+            <ProjectGallery
+              images={project.gallery}
+              alt={project.name}
+              labels={
+                lang === "ja"
+                  ? { prev: "前の写真", next: "次の写真", photo: "写真" }
+                  : { prev: "Ảnh trước", next: "Ảnh tiếp theo", photo: "Ảnh" }
+              }
+            />
           </div>
         </section>
 

@@ -3,11 +3,15 @@
 import { useCallback } from "react"
 import type * as THREE_NS from "three"
 
+import { createWalker } from "@/components/projects/ifc-walk"
 import {
+  MINIMAP,
+  minimapFits,
   type Mount,
   ModelViewer,
   type Selected,
   type ViewerApi,
+  type WalkState,
 } from "@/components/projects/model-viewer"
 import { type Layer, modelText } from "@/lib/house-model"
 import type { IfcScene } from "@/lib/ifc/load-ifc"
@@ -28,17 +32,21 @@ const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? ""
 export function IfcModel3D({
   locale,
   src,
+  hideStoreys,
   name,
 }: {
   locale: Locale
   /** Path of the .ifc file under /public, e.g. "/models/nha-vuon.ifc". */
   src: string
+  /** Storey names to leave out, e.g. ["MÓNG"]. */
+  hideStoreys?: string[]
   /** Project name, for the accessible label. */
   name: string
 }) {
   const txt = modelText(locale, name)
+  const hide = (hideStoreys ?? []).join("\n")
   const mount = useCallback<Mount>(
-    async (host, onSelect, onProgress) => {
+    async (host, onSelect, onProgress, onWalk) => {
       const [THREE, { OrbitControls }, { loadIfc }] = await Promise.all([
         import("three"),
         import("three/examples/jsm/controls/OrbitControls.js"),
@@ -52,6 +60,7 @@ export function IfcModel3D({
         locale,
         wasmPath: `${BASE_PATH}/wasm/`,
         onProgress: (done, total) => onProgress(0.5 + (0.5 * done) / total),
+        hideStoreys: hide ? hide.split("\n") : undefined,
       })
       try {
         const { dispose, api } = mountIfcScene(
@@ -59,15 +68,16 @@ export function IfcModel3D({
           OrbitControls,
           host,
           ifc,
-          onSelect
+          onSelect,
+          onWalk
         )
-        return { dispose, api, counts: ifc.counts }
+        return { dispose, api, counts: ifc.counts, storeys: ifc.storeys }
       } catch (err) {
         ifc.dispose()
         throw err
       }
     },
-    [locale, src]
+    [locale, src, hide]
   )
   return <ModelViewer txt={txt} mount={mount} errorText={txt.loadError} />
 }
@@ -105,7 +115,8 @@ function mountIfcScene(
   OrbitControls: OrbitControlsCtor,
   host: HTMLElement,
   ifc: IfcScene,
-  onSelect: (s: Selected) => void
+  onSelect: (s: Selected) => void,
+  onWalk: (w: WalkState) => void
 ): { dispose: () => void; api: ViewerApi } {
   const { root, groups, elements, box } = ifc
   const center = box.getCenter(new THREE.Vector3())
@@ -134,6 +145,41 @@ function mountIfcScene(
   controls.minDistance = radius * 0.05
   controls.maxDistance = radius * 8
   controls.maxPolarAngle = Math.PI * 0.62
+
+  // Floor plan: orthographic camera looking straight down, north up, panned
+  // and zoomed only. The model is cut 1.2 m above the storey floor.
+  const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, size.y + radius * 4)
+  ortho.up.set(0, 0, -1)
+  const planControls = new OrbitControls(ortho, renderer.domElement)
+  planControls.enabled = false
+  planControls.enableRotate = false
+  planControls.screenSpacePanning = true
+  planControls.enableDamping = true
+  planControls.dampingFactor = 0.12
+  planControls.minZoom = 0.4
+  planControls.maxZoom = 25
+  planControls.mouseButtons = {
+    LEFT: THREE.MOUSE.PAN,
+    MIDDLE: THREE.MOUSE.DOLLY,
+    RIGHT: THREE.MOUSE.PAN,
+  }
+  planControls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN }
+  const CUT_HEIGHT = 1.2
+  const paper = new THREE.Color("#f7f7f4")
+  const cutPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)
+  // orbit = 3D model, plan = floor plan, place = walk mode picking where to
+  // stand on the plan, walk = first-person view
+  let mode: "orbit" | "plan" | "place" | "walk" = "orbit"
+  const planLike = () => mode === "plan" || mode === "place"
+  let cam: THREE_NS.Camera = camera
+  // Layer 1: walk-mode position marker, layer 2: drawing edges. Only the
+  // plan cameras see them.
+  ortho.layers.enable(2)
+  const miniCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, size.y + radius * 4)
+  miniCam.up.set(0, 0, -1)
+  miniCam.layers.enable(1)
+  miniCam.layers.enable(2)
+  const miniCut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)
 
   // Lighting
   scene.add(new THREE.HemisphereLight("#eaf3ff", "#6f7d5c", 1.1))
@@ -178,6 +224,88 @@ function mountIfcScene(
       pickables.push(mesh)
     }
   }
+
+  const shown = (o: THREE_NS.Object3D | null) => {
+    for (let p = o; p; p = p.parent) if (!p.visible) return false
+    return true
+  }
+
+  /* ---------- plan cut: section fill ---------- */
+  // With the model clipped, looking into a cut wall or column shows its
+  // inside (back) faces; painting those dark reads as the poché of a plan.
+  const cutFill = { value: 0 }
+  const patched = new Set<THREE_NS.Material>()
+  for (const mesh of pickables) {
+    const m = mesh.userData.base as THREE_NS.MeshStandardMaterial
+    if (patched.has(m) || m.transparent) continue
+    patched.add(m)
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.planCut = cutFill
+      shader.fragmentShader =
+        "uniform float planCut;\n" +
+        shader.fragmentShader.replace(
+          "#include <dithering_fragment>",
+          "#include <dithering_fragment>\n\tif (planCut > 0.5) gl_FragColor.rgb = gl_FrontFacing ? mix(gl_FragColor.rgb, vec3(1.0), 0.5) : vec3(0.17, 0.18, 0.19);"
+        )
+    }
+    m.customProgramCacheKey = () => "ifc-plan-cut"
+    m.needsUpdate = true
+  }
+
+  // Drawing edges for the plan, built the first time it is shown.
+  const edgeMat = new THREE.LineBasicMaterial({ color: "#2a2f33" })
+  const edgeGeos = new Map<THREE_NS.BufferGeometry, THREE_NS.EdgesGeometry>()
+  let edgesBuilt = false
+  const buildEdges = () => {
+    if (edgesBuilt) return
+    edgesBuilt = true
+    {
+      for (const mesh of pickables) {
+        let g = edgeGeos.get(mesh.geometry)
+        if (!g) {
+          g = new THREE.EdgesGeometry(mesh.geometry, 30)
+          edgeGeos.set(mesh.geometry, g)
+        }
+        const line = new THREE.LineSegments(g, edgeMat)
+        line.matrixAutoUpdate = false
+        line.matrix.copy(mesh.matrix)
+        line.raycast = () => {}
+        line.layers.set(2)
+        mesh.parent?.add(line)
+      }
+      root.updateMatrixWorld(true)
+    }
+  }
+
+  /* ---------- walk mode ---------- */
+  const NOT_BLOCKING = new Set(["IFCDOOR"]) // doors are walked through
+  const walker = createWalker(THREE, renderer.domElement, {
+    obstacles: pickables.filter(
+      (m) => !NOT_BLOCKING.has(elements.get(m.userData.ifcId as number)?.type ?? "")
+    ),
+    isShown: (o) => shown(o),
+    far: radius * 20,
+  })
+  let walkStorey = 0
+  // position marker for the minimap: dot + heading wedge, flat on the floor
+  const markerMat = new THREE.MeshBasicMaterial({ color: "#e5484d", depthTest: false })
+  const dotGeo = new THREE.CircleGeometry(0.34, 24).rotateX(-Math.PI / 2)
+  const wedgeGeo = new THREE.ShapeGeometry(
+    new THREE.Shape([
+      new THREE.Vector2(0, 1.1),
+      new THREE.Vector2(0.36, 0.15),
+      new THREE.Vector2(-0.36, 0.15),
+    ])
+  ).rotateX(-Math.PI / 2)
+  const marker = new THREE.Group()
+  for (const g of [dotGeo, wedgeGeo]) {
+    const m = new THREE.Mesh(g, markerMat)
+    m.layers.set(1)
+    m.renderOrder = 999
+    marker.add(m)
+  }
+  marker.visible = false
+  scene.add(marker)
 
   /* ---------- materials: x-ray + highlight ---------- */
   let xrayOn = false
@@ -235,20 +363,23 @@ function mountIfcScene(
   /* ---------- picking ---------- */
   const ray = new THREE.Raycaster()
   const ndc = new THREE.Vector2()
-  const shown = (o: THREE_NS.Object3D | null) => {
-    for (let p = o; p; p = p.parent) if (!p.visible) return false
-    return true
-  }
   const pick = (e: PointerEvent) => {
     const r = renderer.domElement.getBoundingClientRect()
-    ndc.set(
+    return pickAt(
       ((e.clientX - r.left) / r.width) * 2 - 1,
       -((e.clientY - r.top) / r.height) * 2 + 1
     )
-    ray.setFromCamera(ndc, camera)
+  }
+  /** Component at a point of the view in NDC (0, 0 = centre). */
+  const pickAt = (x: number, y: number) => {
+    ndc.set(x, y)
+    ray.setFromCamera(ndc, cam)
     const hits = ray
       .intersectObjects(pickables, false)
-      .filter((h) => shown(h.object))
+      // in a floor plan, whatever lies above the cut is not drawn
+      .filter(
+        (h) => shown(h.object) && (!planLike() || h.point.y <= cutPlane.constant)
+      )
     // In x-ray mode see-through architecture should not block what is behind.
     const hit =
       (xrayOn && hits.find((h) => h.object.userData.layer !== "arch")) ||
@@ -260,29 +391,111 @@ function mountIfcScene(
     return mesh
   }
 
+  /** Walk mode, placing: stand where the plan was clicked (on a floor). */
+  const DOWN = new THREE.Vector3(0, -1, 0)
+  const place = (e: PointerEvent) => {
+    const r = canvas.getBoundingClientRect()
+    ndc.set(
+      ((e.clientX - r.left) / r.width) * 2 - 1,
+      -((e.clientY - r.top) / r.height) * 2 + 1
+    )
+    ray.setFromCamera(ndc, ortho)
+    const hit = ray
+      .intersectObjects(pickables, false)
+      .find((h) => shown(h.object) && h.point.y <= cutPlane.constant)
+    if (!hit) return
+    // a back face means the click landed inside a cut wall or column
+    if (hit.face) {
+      const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld)
+      if (n.dot(ray.ray.direction) > 0) return
+    }
+    const s = ifc.storeys[walkStorey]
+    if (!s) return
+    ray.set(new THREE.Vector3(hit.point.x, s.elevation + 1, hit.point.z), DOWN)
+    ray.far = 2.5
+    const floor = ray.intersectObjects(pickables, false).find((h) => shown(h.object))
+    ray.far = Infinity
+    // nothing under it, or the top of furniture rather than the floor
+    if (!floor || floor.point.y > s.elevation + 0.35) return
+    startWalk(new THREE.Vector3(hit.point.x, floor.point.y, hit.point.z))
+  }
+
+  // Walk mode, mouse: a click captures the pointer, then moving the mouse
+  // looks around (left = left, up = up) and a click picks what the centre
+  // cross is on. Esc (browser) releases it.
+  const isLocked = () => document.pointerLockElement === canvas
+  const lock = () => {
+    try {
+      const p = canvas.requestPointerLock() as unknown
+      if (p instanceof Promise) p.catch(() => {})
+    } catch {
+      /* not supported: dragging still looks around */
+    }
+  }
+  const unlock = () => {
+    if (isLocked()) document.exitPointerLock()
+  }
+
   let down: { x: number; y: number } | null = null
-  const onDown = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY })
+  let last = { x: 0, y: 0 }
+  const onDown = (e: PointerEvent) => {
+    down = { x: e.clientX, y: e.clientY }
+    last = { x: e.clientX, y: e.clientY }
+    if (mode === "walk") {
+      canvas.focus({ preventScroll: true })
+      canvas.setPointerCapture(e.pointerId)
+    }
+  }
   const onUp = (e: PointerEvent) => {
     if (
       down &&
       Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5 &&
       e.button === 0
     ) {
-      const id = (pick(e)?.userData.ifcId as number | undefined) ?? null
-      select(id === selectedId ? null : id)
+      if (mode === "place") place(e)
+      else if (mode === "walk" && e.pointerType === "mouse") {
+        if (!isLocked()) lock()
+        else {
+          const id = (pickAt(0, 0)?.userData.ifcId as number | undefined) ?? null
+          select(id === selectedId ? null : id)
+        }
+      } else {
+        const id = (pick(e)?.userData.ifcId as number | undefined) ?? null
+        select(id === selectedId ? null : id)
+      }
     }
     down = null
   }
   let hoverQueued = false
   const onMove = (e: PointerEvent) => {
+    if (mode === "walk" && isLocked()) {
+      walker.look(e.movementX, e.movementY)
+      return
+    }
+    if (mode === "walk" && e.buttons && down) {
+      walker.look(e.clientX - last.x, e.clientY - last.y)
+      last = { x: e.clientX, y: e.clientY }
+      return
+    }
     if (e.buttons || hoverQueued) return
     hoverQueued = true
     requestAnimationFrame(() => {
       hoverQueued = false
-      renderer.domElement.style.cursor = pick(e) ? "pointer" : "grab"
+      renderer.domElement.style.cursor =
+        mode === "place" ? "crosshair" : pick(e) ? "pointer" : "grab"
     })
   }
   const canvas = renderer.domElement
+  // Walk mode zoom on the wheel (the orbit / plan controls are off then)
+  const onWheel = (e: WheelEvent) => {
+    if (mode !== "walk") return
+    e.preventDefault()
+    walker.zoom(e.deltaY)
+  }
+  canvas.addEventListener("wheel", onWheel, { passive: false })
+  // focusable, so the walk keys reach it
+  canvas.tabIndex = 0
+  canvas.style.outline = "none"
   canvas.addEventListener("pointerdown", onDown)
   canvas.addEventListener("pointerup", onUp)
   canvas.addEventListener("pointermove", onMove)
@@ -295,6 +508,13 @@ function mountIfcScene(
     renderer.setSize(w, h, false)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
+    walker.camera.aspect = w / h
+    walker.camera.updateProjectionMatrix()
+    // keep the plan scale, follow the viewer shape
+    const halfH = (ortho.top - ortho.bottom) / 2 || 1
+    ortho.left = -halfH * (w / h)
+    ortho.right = halfH * (w / h)
+    ortho.updateProjectionMatrix()
   }
   resize()
 
@@ -314,15 +534,125 @@ function mountIfcScene(
     controls.update()
   }
   homeView()
+
+  const showPlan = (elevation: number, next: "plan" | "place") => {
+    buildEdges()
+    if (!planLike()) planHome()
+    mode = next
+    cam = ortho
+    controls.enabled = false
+    planControls.enabled = true
+    cutPlane.constant = elevation + CUT_HEIGHT
+    renderer.clippingPlanes = [cutPlane]
+    cutFill.value = 1
+    ground.visible = false
+    // even light, no sun patches through the windows
+    sun.castShadow = false
+    scene.background = paper
+  }
+
+  const startWalk = (at: THREE_NS.Vector3) => {
+    mode = "walk"
+    cam = walker.camera
+    controls.enabled = false
+    planControls.enabled = false
+    renderer.clippingPlanes = []
+    cutFill.value = 0
+    ground.visible = true
+    sun.castShadow = false
+    scene.background = null
+    walker.place(at)
+    walker.enabled = true
+    trackStorey()
+    onWalk({ state: "walk", storey: walkStorey })
+    canvas.focus({ preventScroll: true })
+  }
+
+  // Whole footprint in view; on wide viewers centred in the gap between the
+  // storey list (left, ~16% of the width) and the control panel (right, ~28%).
+  const planHome = () => {
+    const a = camera.aspect || 1.6
+    const [l, r] = a < 1.2 ? [0, 1] : [0.16, 0.72]
+    const usable = r - l
+    const halfH = Math.max(size.z / 2, size.x / 2 / (a * usable)) * 1.08
+    Object.assign(ortho, { left: -halfH * a, right: halfH * a, top: halfH, bottom: -halfH, zoom: 1 })
+    ortho.updateProjectionMatrix()
+    const target = center.clone()
+    // world width is 2·halfH·a; move the view so the model centre lands at (l+r)/2
+    target.x -= (l + r - 1) * halfH * a
+    target.y = box.min.y
+    ortho.position.set(target.x, box.max.y + radius, target.z)
+    planControls.target.copy(target)
+    ortho.lookAt(target)
+    planControls.update()
+  }
   const ro = new ResizeObserver(resize)
   ro.observe(host)
 
+  /** Small plan around the walker, drawn into the minimap frame. */
+  const renderMinimap = () => {
+    const w = host.clientWidth
+    const h = host.clientHeight
+    if (!minimapFits(w)) return
+    const M = MINIMAP
+    const half = 8 // metres either side
+    Object.assign(miniCam, {
+      left: -half,
+      right: half,
+      top: (half * M.height) / M.width,
+      bottom: (-half * M.height) / M.width,
+    })
+    miniCam.updateProjectionMatrix()
+    const f = walker.feet
+    const cutY = miniCut.constant
+    miniCam.position.set(f.x, cutY + 2, f.z)
+    miniCam.lookAt(f.x, cutY - 10, f.z)
+    marker.position.set(f.x, cutY - 0.05, f.z)
+    marker.rotation.y = walker.yaw()
+    marker.visible = true
+    renderer.clippingPlanes = [miniCut]
+    cutFill.value = 1
+    scene.background = paper
+    ground.visible = false
+    renderer.setScissorTest(true)
+    renderer.setScissor(M.left, M.bottom, M.width, M.height)
+    renderer.setViewport(M.left, M.bottom, M.width, M.height)
+    renderer.render(scene, miniCam)
+    renderer.setScissorTest(false)
+    renderer.setViewport(0, 0, w, h)
+    renderer.clippingPlanes = []
+    cutFill.value = 0
+    scene.background = null
+    ground.visible = true
+    marker.visible = false
+  }
+
+  /** Storey the walker is on (follows stairs); keeps the UI in step. */
+  const trackStorey = () => {
+    let i = 0
+    ifc.storeys.forEach((s, j) => {
+      if (s.elevation <= walker.feet.y + 0.3) i = j
+    })
+    if (i !== walkStorey) {
+      walkStorey = i
+      onWalk({ state: "walk", storey: i })
+    }
+    miniCut.constant = (ifc.storeys[walkStorey]?.elevation ?? walker.feet.y) + CUT_HEIGHT
+  }
+
   let raf = 0
   let running = false
+  let lastTime = performance.now()
   const tick = () => {
     raf = requestAnimationFrame(tick)
-    controls.update()
-    renderer.render(scene, camera)
+    const now = performance.now()
+    const dt = Math.min((now - lastTime) / 1000, 0.05)
+    lastTime = now
+    if (mode === "walk") {
+      if (walker.step(dt)) trackStorey()
+    } else (planLike() ? planControls : controls).update()
+    renderer.render(scene, cam)
+    if (mode === "walk") renderMinimap()
   }
   const start = () => {
     if (!running) {
@@ -359,7 +689,45 @@ function mountIfcScene(
       if (id !== null) select(id)
     },
     reset() {
-      homeView()
+      if (mode === "walk") api.setWalk?.(walkStorey)
+      else if (planLike()) planHome()
+      else homeView()
+    },
+    setView(storey) {
+      const s = storey === null ? undefined : ifc.storeys[storey]
+      unlock()
+      walker.enabled = false
+      walker.setStick(0, 0)
+      if (!s) {
+        mode = "orbit"
+        cam = camera
+        controls.enabled = true
+        planControls.enabled = false
+        renderer.clippingPlanes = []
+        cutFill.value = 0
+        ground.visible = true
+        sun.castShadow = true
+        scene.background = null
+        return
+      }
+      showPlan(s.elevation, "plan")
+    },
+    setWalk(storey) {
+      const s = ifc.storeys[storey]
+      if (!s) return
+      select(null)
+      unlock()
+      walker.enabled = false
+      walker.setStick(0, 0)
+      walkStorey = storey
+      showPlan(s.elevation, "place")
+      onWalk({ state: "place", storey })
+    },
+    setStick(x, y) {
+      walker.setStick(x, y)
+    },
+    zoom(dir) {
+      walker.zoom(dir > 0 ? -250 : 250)
     },
     clear() {
       select(null)
@@ -374,6 +742,15 @@ function mountIfcScene(
     canvas.removeEventListener("pointerup", onUp)
     canvas.removeEventListener("pointermove", onMove)
     controls.dispose()
+    planControls.dispose()
+    unlock()
+    canvas.removeEventListener("wheel", onWheel)
+    walker.dispose()
+    dotGeo.dispose()
+    wedgeGeo.dispose()
+    markerMat.dispose()
+    for (const g of edgeGeos.values()) g.dispose()
+    edgeMat.dispose()
     for (const m of xrayCache.values()) m.dispose()
     for (const m of hlCache.values()) m.dispose()
     ground.geometry.dispose()

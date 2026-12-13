@@ -283,6 +283,27 @@ export function modelText(locale: Locale, name: string) {
     hint: ja
       ? "ドラッグで回転・ホイールでズーム・右ドラッグで移動・部材をクリックで詳細"
       : "Kéo chuột để xoay · Cuộn để phóng to · Chuột phải để di chuyển · Nhấp vào cấu kiện để xem chi tiết",
+    views: ja ? "表示" : "Chế độ xem",
+    view3d: ja ? "3Dモデル" : "Mô hình 3D",
+    viewPlan: ja ? "平面図" : "Mặt bằng",
+    storeys: ja ? "階" : "Tầng",
+    viewWalk: ja ? "ウォーク" : "Đi bộ",
+    walkPlace: ja
+      ? "平面図をクリックして立つ位置を選んでください"
+      : "Nhấp vào một điểm trên mặt bằng để đứng tại đó",
+    walkHint: ja
+      ? "画面をクリックするとマウスで見回せます ・ W A S D・↑↓で移動 ・ ホイールでズーム"
+      : "Nhấp vào khung hình để nhìn bằng chuột · W A S D / ↑ ↓ để đi · Cuộn chuột để phóng to, thu nhỏ",
+    walkLockedHint: ja
+      ? "マウスを動かして見回す ・ W A S D で移動 ・ ホイールでズーム ・ クリックで中央の部材の詳細 ・ Escで解除"
+      : "Rê chuột để nhìn quanh · W A S D để đi · Cuộn để phóng to, thu nhỏ · Nhấp để xem vật thể ở tâm · Esc để nhả chuột",
+    zoomIn: ja ? "ズームイン" : "Phóng to",
+    zoomOut: ja ? "ズームアウト" : "Thu nhỏ",
+    minimap: ja ? "現在地" : "Vị trí",
+    stick: ja ? "移動スティック" : "Cần gạt di chuyển",
+    planHint: ja
+      ? "ドラッグで移動・ホイールでズーム・部材をクリックで詳細（床上1.2mで切断）"
+      : "Kéo để di chuyển · Cuộn để phóng to · Nhấp vào cấu kiện để xem chi tiết (cắt ở cao độ +1,2 m)",
     loading: ja ? "3Dモデルを読み込み中…" : "Đang tải mô hình 3D…",
     error: ja
       ? "お使いのブラウザでは3D表示（WebGL）がサポートされていません。"

@@ -3,10 +3,11 @@
  * Đọc một file IFC và in tóm tắt theo 3 lớp Kết cấu / Kiến trúc / MEP – Kỹ thuật,
  * dùng đúng bộ đọc mà trang web dùng (lib/ifc/load-ifc.ts).
  *
- *   node scripts/ifc-summary.mjs path/to/model.ifc [vi|ja] [--all]
+ *   node scripts/ifc-summary.mjs path/to/model.ifc [vi|ja] [--all] [--hide=MÓNG,...]
  *
  * --all  in thông tin (tên, kích thước, vật liệu, tầng) của mọi cấu kiện,
  *        mặc định chỉ in 3 cấu kiện đầu tiên của mỗi lớp.
+ * --hide bỏ qua các tầng (theo tên tầng trong IFC), giống hideStoreys trên web.
  * Cần Node 23.6+ (chạy trực tiếp file .ts).
  */
 import { readFileSync, statSync } from "node:fs"
@@ -20,8 +21,10 @@ const args = process.argv.slice(2)
 const file = args.find((a) => !a.startsWith("--") && !/^(vi|ja)$/.test(a))
 const locale = args.includes("ja") ? "ja" : "vi"
 const all = args.includes("--all")
+const hideArg = args.find((a) => a.startsWith("--hide="))
+const hideStoreys = hideArg ? hideArg.slice(7).split(",").filter(Boolean) : undefined
 if (!file) {
-  console.error("Cách dùng: node scripts/ifc-summary.mjs <file.ifc> [vi|ja] [--all]")
+  console.error("Cách dùng: node scripts/ifc-summary.mjs <file.ifc> [vi|ja] [--all] [--hide=TẦNG,...]")
   process.exit(1)
 }
 
@@ -32,7 +35,7 @@ const LAYER_NAME = {
 }
 
 const t0 = performance.now()
-const scene = await loadIfc(THREE, new Uint8Array(readFileSync(file)), { locale })
+const scene = await loadIfc(THREE, new Uint8Array(readFileSync(file)), { locale, hideStoreys })
 const secs = ((performance.now() - t0) / 1000).toFixed(1)
 
 const mb = (statSync(file).size / 1024 / 1024).toFixed(1)
