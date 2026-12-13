@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback } from "react"
+import { preload } from "react-dom"
 import type * as THREE_NS from "three"
 
 import { createPlanMarks, type PlanMarkPrefix } from "@/components/projects/ifc-plan-marks"
@@ -56,26 +57,35 @@ export function IfcModel3D({
 }) {
   const txt = modelText(locale, name)
   const hide = (hideStoreys ?? []).join("\n")
+  // <link rel="preload"> in the page head: the model downloads with the
+  // page instead of after three.js has loaded (same request as fetch() below)
+  preload(BASE_PATH + src, { as: "fetch", crossOrigin: "anonymous" })
   const mount = useCallback<Mount>(
     async (host, onSelect, onProgress, onWalk) => {
-      const [THREE, { OrbitControls }, { RoomEnvironment }, css2d, { loadIfc }] =
-        await Promise.all([
-          import("three"),
-          import("three/examples/jsm/controls/OrbitControls.js"),
-          import("three/examples/jsm/environments/RoomEnvironment.js"),
-          import("three/examples/jsm/renderers/CSS2DRenderer.js"),
-          import("@/lib/ifc/load-ifc"),
-        ])
-      const res = await fetch(BASE_PATH + src)
+      // a baked model (scripts/ifc-bake.mjs) needs no IFC parser
+      const raw = /\.ifc$/i.test(src)
+      // start the download alongside the code it needs
+      const response = fetch(BASE_PATH + src)
+      const [THREE, { OrbitControls }, { RoomEnvironment }, css2d] = await Promise.all([
+        import("three"),
+        import("three/examples/jsm/controls/OrbitControls.js"),
+        import("three/examples/jsm/environments/RoomEnvironment.js"),
+        import("three/examples/jsm/renderers/CSS2DRenderer.js"),
+      ])
+      const res = await response
       if (!res.ok) throw new Error(`IFC ${src}: HTTP ${res.status}`)
-      // download = first half of the bar, parsing = second half
-      const bytes = await readAll(res, (f) => onProgress(f * 0.5))
-      const ifc = await loadIfc(THREE, bytes, {
-        locale,
-        wasmPath: `${BASE_PATH}/wasm/`,
-        onProgress: (done, total) => onProgress(0.5 + (0.5 * done) / total),
-        hideStoreys: hide ? hide.split("\n") : undefined,
-      })
+      // download = most of the bar; parsing a raw IFC takes the second half
+      const bytes = await readAll(res, (f) => onProgress(f * (raw ? 0.5 : 0.95)))
+      const ifc = raw
+        ? await (
+            await import("@/lib/ifc/load-ifc")
+          ).loadIfc(THREE, bytes, {
+            locale,
+            wasmPath: `${BASE_PATH}/wasm/`,
+            onProgress: (done, total) => onProgress(0.5 + (0.5 * done) / total),
+            hideStoreys: hide ? hide.split("\n") : undefined,
+          })
+        : await (await import("@/lib/ifc/load-baked")).loadBakedIfc(THREE, bytes, { locale })
       try {
         const { dispose, api } = mountIfcScene(
           THREE,

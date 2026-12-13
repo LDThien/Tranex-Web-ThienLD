@@ -121,8 +121,6 @@ export type Content = {
     label: string
     titleLines: string[]
     paragraphs: string[]
-    cards: { title: string; image?: string }[]
-    links: NavLink[]
   }
   pickup: {
     title: string

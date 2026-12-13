@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation"
 
 import { Hero } from "@/components/hero"
-import { Company, CompanyLinks, Pickup } from "@/components/home/company"
+import { Company, Pickup } from "@/components/home/company"
 import { ContactCta } from "@/components/home/contact-cta"
 import { NewsEvents } from "@/components/home/news-events"
 import { BuildingTypes, Solutions } from "@/components/home/solutions"
@@ -36,7 +36,6 @@ export default async function Page({
         <BuildingTypes t={t} />
         <Company t={t} />
         <NewsEvents t={t} />
-        <CompanyLinks t={t} />
         <Pickup t={t} />
         <ContactCta t={t} />
       </main>

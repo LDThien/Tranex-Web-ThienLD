@@ -1,7 +1,7 @@
 import { buildingTypeLinks } from "@/lib/building-types"
 
 import { img } from "./images"
-import type { Content, NavLink } from "./types"
+import type { Content } from "./types"
 import { vi } from "./vi"
 
 // Icons and images are shared with the Vietnamese content; only text differs.
@@ -46,17 +46,6 @@ const buildingTypes = vi.buildingTypes.items.map((b, i) => ({
   title: typeTitles[i]!,
 }))
 
-const companyLinks: NavLink[] = [
-  { label: "トップメッセージ", href: "#cong-ty" },
-  { label: "会社概要", href: "#cong-ty" },
-  { label: "企業理念", href: "#cong-ty" },
-  { label: "事業所一覧", href: "#cong-ty" },
-  { label: "保有設備・機械", href: "#cong-ty" },
-  { label: "認証・許認可", href: "#cong-ty" },
-  { label: "戦略パートナー", href: "#cong-ty" },
-  { label: "サステナビリティ", href: "#cong-ty" },
-]
-
 export const ja: Content = {
   locale: "ja",
   meta: {
@@ -96,12 +85,7 @@ export const ja: Content = {
   },
   nav: [
     { label: "ホーム", href: "/ja" },
-    {
-      label: "会社紹介",
-      href: "#cong-ty",
-      children: companyLinks,
-      image: img.navCompany,
-    },
+    { label: "会社紹介", href: "#cong-ty" },
     {
       label: "事業領域",
       href: "#giai-phap",
@@ -228,12 +212,6 @@ export const ja: Content = {
       "だからこそTRANEXは、図面やBIMモデルから部材・資材の一つひとつに至るまで細部にこだわり、時を経ても価値の続く建物を目指します。",
       "私たちがお引き渡しするのは、建物だけではありません。品質と安心という約束です。",
     ],
-    cards: [
-      { title: "TRANEXについて", image: img.aboutCompany },
-      { title: "数字で見るTRANEX" },
-      { title: "TRANEXの歩み", image: img.aboutHistory },
-    ],
-    links: companyLinks,
   },
   pickup: {
     title: "ピックアップ",

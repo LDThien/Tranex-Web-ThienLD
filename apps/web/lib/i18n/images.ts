@@ -26,11 +26,6 @@ export const img = {
 
   navSolutions: unsplash("photo-1517048676732-d65bc937f952", 500),
   navTypes: unsplash("photo-1600585154340-be6161a56a0c", 500),
-  navCompany: unsplash("photo-1486406146926-c627a92ad1ab", 500),
-
-
-  aboutCompany: unsplash("photo-1486406146926-c627a92ad1ab", 900),
-  aboutHistory: unsplash("photo-1508450859948-4e04fabaa4ea", 900),
 
   pickupVideo: unsplash("photo-1477959858617-67f85cf4f1df", 900),
   pickupRecruit: unsplash("photo-1621905251189-08b45d6a269e", 900),

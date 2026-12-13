@@ -48,72 +48,6 @@ export function Company({ t }: { t: Content }) {
   )
 }
 
-/** Company cards (Về TRANEX, numbers, history) + company link grid. */
-export function CompanyLinks({ t }: { t: Content }) {
-  const { about } = t
-  return (
-    <section aria-label={about.label} className="bg-white">
-      {/* Cards + link grid */}
-      <div className={cn(container, "pt-0 pb-12 lg:pb-16")}>
-        <ul className="grid gap-4 md:grid-cols-3">
-          {about.cards.map((card, i) => (
-            <Reveal as="li" key={card.title} delay={i * 80}>
-              <Link
-                href="#cong-ty"
-                className="group relative block aspect-[16/7] overflow-hidden rounded-[3px] bg-brand-lime/40"
-              >
-                {card.image ? (
-                  <Image
-                    src={card.image}
-                    alt=""
-                    fill
-                    sizes="(min-width: 768px) 33vw, 100vw"
-                    className="object-cover transition-transform duration-700 group-hover:scale-105"
-                  />
-                ) : (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-0 flex items-center justify-around bg-linear-to-br from-brand-lime/50 to-brand/40 text-6xl font-extrabold text-white/70"
-                  >
-                    <span>15+</span>
-                    <span className="text-5xl">200</span>
-                  </span>
-                )}
-                <span className="absolute inset-0 bg-linear-to-t from-black/55 to-transparent" />
-                <span className="absolute inset-x-3 bottom-3 flex items-end justify-between">
-                  <span className="text-lg font-bold text-white sm:text-xl">
-                    {card.title}
-                  </span>
-                  <ArrowBox tone="white" />
-                </span>
-              </Link>
-            </Reveal>
-          ))}
-        </ul>
-
-        <ul className="mt-8 grid gap-x-8 sm:grid-cols-2 lg:grid-cols-4">
-          {about.links.map((l) => (
-            <li key={l.label}>
-              <Link
-                href={l.href}
-                className="group flex items-center justify-between border-b border-neutral-300 py-4 text-[15px] font-bold text-neutral-800 hover:text-brand"
-              >
-                {l.label}
-                <span
-                  aria-hidden="true"
-                  className="text-brand transition-transform group-hover:translate-x-1"
-                >
-                  →
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  )
-}
-
 const toneCls = {
   brand: "from-brand/95 via-brand/70 to-transparent",
   dark: "from-brand-deep/95 via-brand-deep/70 to-transparent",
@@ -122,7 +56,7 @@ const toneCls = {
 
 export function Pickup({ t }: { t: Content }) {
   return (
-    <section id="noi-bat" className="scroll-mt-24 border-t bg-white py-14">
+    <section id="noi-bat" className="scroll-mt-24 bg-white py-14">
       <div className={container}>
         <SectionHeading title={t.pickup.title} />
         <ul className="mt-8 grid gap-5 md:grid-cols-3">

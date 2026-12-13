@@ -11,7 +11,7 @@ import {
 import { buildingTypeLinks } from "@/lib/building-types"
 
 import { img } from "./images"
-import type { Content, NavLink } from "./types"
+import type { Content } from "./types"
 
 const services = [
   {
@@ -59,17 +59,6 @@ const buildingTypes = [
   { title: "Phòng khám – Bệnh viện", image: img.typeHospital, slug: "benh-vien" },
 ]
 
-const companyLinks: NavLink[] = [
-  { label: "Thông điệp lãnh đạo", href: "#cong-ty" },
-  { label: "Tổng quan công ty", href: "#cong-ty" },
-  { label: "Triết lý kinh doanh", href: "#cong-ty" },
-  { label: "Văn phòng & chi nhánh", href: "#cong-ty" },
-  { label: "Năng lực thiết bị", href: "#cong-ty" },
-  { label: "Chứng chỉ – Giấy phép", href: "#cong-ty" },
-  { label: "Đối tác chiến lược", href: "#cong-ty" },
-  { label: "Phát triển bền vững", href: "#cong-ty" },
-]
-
 export const vi: Content = {
   locale: "vi",
   meta: {
@@ -109,13 +98,7 @@ export const vi: Content = {
   },
   nav: [
     { label: "Trang chủ", href: "/vi" },
-    {
-      label: "Giới thiệu",
-      menuTitle: "Giới thiệu công ty",
-      href: "#cong-ty",
-      children: companyLinks,
-      image: img.navCompany,
-    },
+    { label: "Giới thiệu", href: "#cong-ty" },
     {
       label: "Lĩnh vực",
       menuTitle: "Lĩnh vực hoạt động",
@@ -244,12 +227,6 @@ export const vi: Content = {
       "Vì vậy TRANEX chú trọng từ chi tiết nhỏ nhất – từ bản vẽ, mô hình BIM đến từng cấu kiện và vật liệu – để công trình bền vững theo thời gian.",
       "Chúng tôi không chỉ bàn giao một công trình, mà trao gửi một cam kết về chất lượng và sự an tâm.",
     ],
-    cards: [
-      { title: "Về TRANEX", image: img.aboutCompany },
-      { title: "TRANEX qua những con số" },
-      { title: "Chặng đường phát triển", image: img.aboutHistory },
-    ],
-    links: companyLinks,
   },
   pickup: {
     title: "Nội dung nổi bật",
