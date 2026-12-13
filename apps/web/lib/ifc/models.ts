@@ -14,7 +14,7 @@ export type IfcModel = {
 
 const IFC_MODELS: Partial<Record<string, IfcModel>> = {
   // Revit 2023 export (IFC2X3) of the timber-clad garden house
-  "nha-vuon-op-go-thao-dien": { src: "/models/moon-house.ifc", hideStoreys: ["MÓNG"] },
+  "nha-vuon-op-go-thao-dien": { src: "/models/moon-house.ifc" },
 }
 
 export function getProjectIfc(projectId: string): IfcModel | undefined {

@@ -3,6 +3,7 @@
 import { useCallback } from "react"
 import type * as THREE_NS from "three"
 
+import { createPlanMarks, type PlanMarkPrefix } from "@/components/projects/ifc-plan-marks"
 import { createWalker } from "@/components/projects/ifc-walk"
 import {
   MINIMAP,
@@ -15,11 +16,21 @@ import {
 } from "@/components/projects/model-viewer"
 import { type Layer, modelText } from "@/lib/house-model"
 import type { IfcScene } from "@/lib/ifc/load-ifc"
+import { finishFor, GRASS } from "@/lib/ifc/palette"
 import type { Locale } from "@/lib/i18n/types"
 
 type Three = typeof THREE_NS
 type OrbitControlsCtor =
   typeof import("three/examples/jsm/controls/OrbitControls.js").OrbitControls
+type RoomEnvironmentCtor =
+  typeof import("three/examples/jsm/environments/RoomEnvironment.js").RoomEnvironment
+type CSS2D = typeof import("three/examples/jsm/renderers/CSS2DRenderer.js")
+
+/** Letters of the plan marks: door, window, column, beam. */
+const MARK_PREFIX: Record<Locale, PlanMarkPrefix> = {
+  vi: { door: "Đ", window: "S", column: "C", beam: "D" },
+  ja: { door: "D", window: "W", column: "C", beam: "G" },
+}
 
 /** Sub-path the site is served from (GitHub Pages), "" at a domain root. */
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? ""
@@ -47,11 +58,14 @@ export function IfcModel3D({
   const hide = (hideStoreys ?? []).join("\n")
   const mount = useCallback<Mount>(
     async (host, onSelect, onProgress, onWalk) => {
-      const [THREE, { OrbitControls }, { loadIfc }] = await Promise.all([
-        import("three"),
-        import("three/examples/jsm/controls/OrbitControls.js"),
-        import("@/lib/ifc/load-ifc"),
-      ])
+      const [THREE, { OrbitControls }, { RoomEnvironment }, css2d, { loadIfc }] =
+        await Promise.all([
+          import("three"),
+          import("three/examples/jsm/controls/OrbitControls.js"),
+          import("three/examples/jsm/environments/RoomEnvironment.js"),
+          import("three/examples/jsm/renderers/CSS2DRenderer.js"),
+          import("@/lib/ifc/load-ifc"),
+        ])
       const res = await fetch(BASE_PATH + src)
       if (!res.ok) throw new Error(`IFC ${src}: HTTP ${res.status}`)
       // download = first half of the bar, parsing = second half
@@ -66,10 +80,12 @@ export function IfcModel3D({
         const { dispose, api } = mountIfcScene(
           THREE,
           OrbitControls,
+          RoomEnvironment,
           host,
           ifc,
           onSelect,
-          onWalk
+          onWalk,
+          { css2d, prefix: MARK_PREFIX[locale] }
         )
         return { dispose, api, counts: ifc.counts, storeys: ifc.storeys }
       } catch (err) {
@@ -113,10 +129,12 @@ async function readAll(res: Response, onProgress: (f: number) => void) {
 function mountIfcScene(
   THREE: Three,
   OrbitControls: OrbitControlsCtor,
+  RoomEnvironment: RoomEnvironmentCtor,
   host: HTMLElement,
   ifc: IfcScene,
   onSelect: (s: Selected) => void,
-  onWalk: (w: WalkState) => void
+  onWalk: (w: WalkState) => void,
+  marks: { css2d: CSS2D; prefix: PlanMarkPrefix }
 ): { dispose: () => void; api: ViewerApi } {
   const { root, groups, elements, box } = ifc
   const center = box.getCenter(new THREE.Vector3())
@@ -182,7 +200,8 @@ function mountIfcScene(
   const miniCut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0)
 
   // Lighting
-  scene.add(new THREE.HemisphereLight("#eaf3ff", "#6f7d5c", 1.1))
+  const hemi = new THREE.HemisphereLight("#eaf3ff", "#6f7d5c", 1.1)
+  scene.add(hemi)
   const sun = new THREE.DirectionalLight("#fff6e8", 2.2)
   sun.position.copy(center).add(new THREE.Vector3(0.6, 1.4, 0.8).multiplyScalar(radius * 1.6))
   sun.target.position.copy(center)
@@ -211,18 +230,50 @@ function mountIfcScene(
   )
   ground.rotation.x = -Math.PI / 2
   ground.position.set(center.x, box.min.y - 0.02, center.z)
+  // Finished ground level: the lowest storey above the foundations. The 3D
+  // view keeps the lawn under the footings so they show; walking puts it
+  // back at grade, with the foundations buried.
+  const grade = Math.max(
+    ifc.storeys.find((s) => !s.foundation)?.elevation ?? box.min.y,
+    box.min.y
+  )
+  const setGround = (atGrade: boolean) => {
+    ground.position.y = (atGrade ? grade : box.min.y) - 0.02
+    ground.updateMatrixWorld()
+  }
   ground.receiveShadow = true
   scene.add(ground)
 
   scene.add(root)
 
+  // Earth fill modelled around the foundations: see-through in 3D so the
+  // footings show, left out of floor plans where it would be cut solid.
+  const soilMat = new THREE.MeshStandardMaterial({
+    color: "#8b6e50",
+    roughness: 1,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  })
+  const soil: THREE_NS.Mesh[] = []
   const pickables: THREE_NS.Mesh[] = []
   for (const el of elements.values()) {
+    const isSoil = finishFor(el.type, el.materials, false)?.key === "soil"
     for (const mesh of el.meshes) {
+      if (isSoil) {
+        mesh.material = soilMat
+        mesh.castShadow = false
+        mesh.userData.real = soilMat
+        soil.push(mesh)
+      }
       mesh.userData.base = mesh.material
       mesh.userData.layer = el.layer
       pickables.push(mesh)
     }
+  }
+  const showSoil = (on: boolean) => {
+    for (const m of soil) m.visible = on
   }
 
   const shown = (o: THREE_NS.Object3D | null) => {
@@ -235,9 +286,8 @@ function mountIfcScene(
   // inside (back) faces; painting those dark reads as the poché of a plan.
   const cutFill = { value: 0 }
   const patched = new Set<THREE_NS.Material>()
-  for (const mesh of pickables) {
-    const m = mesh.userData.base as THREE_NS.MeshStandardMaterial
-    if (patched.has(m) || m.transparent) continue
+  const patchCut = (m: THREE_NS.MeshStandardMaterial) => {
+    if (patched.has(m) || m.transparent) return
     patched.add(m)
     m.onBeforeCompile = (shader) => {
       shader.uniforms.planCut = cutFill
@@ -245,12 +295,64 @@ function mountIfcScene(
         "uniform float planCut;\n" +
         shader.fragmentShader.replace(
           "#include <dithering_fragment>",
-          "#include <dithering_fragment>\n\tif (planCut > 0.5) gl_FragColor.rgb = gl_FrontFacing ? mix(gl_FragColor.rgb, vec3(1.0), 0.5) : vec3(0.17, 0.18, 0.19);"
+          "#include <dithering_fragment>\n\tif (planCut > 0.5) gl_FragColor.rgb = gl_FrontFacing ? mix(gl_FragColor.rgb, vec3(1.0), 0.18) : vec3(0.17, 0.18, 0.19);"
         )
     }
     m.customProgramCacheKey = () => "ifc-plan-cut"
     m.needsUpdate = true
   }
+  for (const mesh of pickables) patchCut(mesh.userData.base)
+
+  /* ---------- realistic look (walk mode) ---------- */
+  // Each mesh also gets a PBR material chosen from its IFC material names
+  // (wood, glass, plaster, tile, chrome…), shared between meshes with the
+  // same finish, plus image-based lighting so metal and glass reflect.
+  const realCache = new Map<string, THREE_NS.MeshStandardMaterial>()
+  for (const el of elements.values()) {
+    for (const mesh of el.meshes) {
+      if (mesh.userData.real) continue // soil
+      const base = mesh.userData.base as THREE_NS.MeshStandardMaterial
+      const f = finishFor(el.type, mesh.userData.materials ?? el.materials, base.transparent)
+      if (!f) {
+        mesh.userData.real = base
+        continue
+      }
+      let m = realCache.get(f.key)
+      if (!m) {
+        const glass = f.opacity !== undefined
+        m = new THREE.MeshStandardMaterial({
+          color: f.color,
+          roughness: f.roughness,
+          metalness: f.metalness,
+          transparent: glass,
+          opacity: f.opacity ?? 1,
+          depthWrite: !glass,
+          side: THREE.DoubleSide,
+        })
+        patchCut(m)
+        realCache.set(f.key, m)
+      }
+      mesh.userData.real = m
+    }
+  }
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const roomEnv = new RoomEnvironment()
+  const envMap = pmrem.fromScene(roomEnv, 0.04).texture
+  roomEnv.dispose()
+  pmrem.dispose()
+  // The realistic materials are the look in every mode.
+  for (const mesh of pickables) {
+    mesh.userData.base = mesh.userData.real
+    mesh.material = mesh.userData.real
+    mesh.castShadow = !(mesh.material as THREE_NS.Material).transparent
+  }
+  scene.environment = envMap
+  scene.environmentIntensity = 0.5
+  hemi.intensity = 0.55
+  groundMat.color.set(GRASS)
+  const sky = new THREE.Color("#d6e6f2")
+  /** Background of the main view in the current mode. */
+  const backdrop = () => (planLike() ? paper : mode === "walk" ? sky : null)
 
   // Drawing edges for the plan, built the first time it is shown.
   const edgeMat = new THREE.LineBasicMaterial({ color: "#2a2f33" })
@@ -275,6 +377,26 @@ function mountIfcScene(
       }
       root.updateMatrixWorld(true)
     }
+  }
+
+  /* ---------- plan drafting symbols ---------- */
+  const planMarks = createPlanMarks(THREE, marks.css2d.CSS2DObject, ifc, marks.prefix)
+  scene.add(planMarks.group)
+  const labels = new marks.css2d.CSS2DRenderer()
+  Object.assign(labels.domElement.style, {
+    position: "absolute",
+    inset: "0",
+    // the renderer z-sorts labels: keep that inside, under the viewer UI
+    zIndex: "0",
+    overflow: "hidden",
+    pointerEvents: "none",
+    display: "none",
+  })
+  labels.domElement.setAttribute("aria-hidden", "true")
+  host.appendChild(labels.domElement)
+  const showMarks = (on: boolean) => {
+    planMarks.group.visible = on
+    labels.domElement.style.display = on ? "" : "none"
   }
 
   /* ---------- walk mode ---------- */
@@ -322,9 +444,23 @@ function mountIfcScene(
     return x
   }
   // Architecture becomes see-through so structure and MEP show inside.
+  // (3D view only: plans and walking always show the walls)
   const restingMat = (mesh: THREE_NS.Mesh) => {
     const base = mesh.userData.base as THREE_NS.Material
-    return xrayOn && mesh.userData.layer === "arch" ? xrayOf(base) : base
+    return xrayOn && mode === "orbit" && mesh.userData.layer === "arch"
+      ? xrayOf(base)
+      : base
+  }
+  /** Re-applies resting materials after a mode change. */
+  const refreshMaterials = () => {
+    const id = selectedId
+    select(null)
+    for (const mesh of pickables) {
+      mesh.material = restingMat(mesh)
+      // x-ray clones are transparent too
+      mesh.castShadow = !(mesh.material as THREE_NS.Material).transparent
+    }
+    if (id !== null) select(id)
   }
   const hlCache = new Map<THREE_NS.Material, THREE_NS.MeshStandardMaterial>()
   const highlight = (m: THREE_NS.Material) => {
@@ -506,6 +642,7 @@ function mountIfcScene(
     const h = host.clientHeight
     if (!w || !h) return
     renderer.setSize(w, h, false)
+    labels.setSize(w, h)
     camera.aspect = w / h
     camera.updateProjectionMatrix()
     walker.camera.aspect = w / h
@@ -535,7 +672,7 @@ function mountIfcScene(
   }
   homeView()
 
-  const showPlan = (elevation: number, next: "plan" | "place") => {
+  const showPlan = (elevation: number, next: "plan" | "place", storey: number) => {
     buildEdges()
     if (!planLike()) planHome()
     mode = next
@@ -543,24 +680,35 @@ function mountIfcScene(
     controls.enabled = false
     planControls.enabled = true
     cutPlane.constant = elevation + CUT_HEIGHT
+    planMarks.show(storey, cutPlane.constant)
+    showMarks(true)
     renderer.clippingPlanes = [cutPlane]
     cutFill.value = 1
-    ground.visible = false
+    // the lawn around the house, except on plans below ground
+    ground.visible = elevation >= grade - 0.3
+    setGround(true)
     // even light, no sun patches through the windows
+    refreshMaterials()
+    showSoil(false)
     sun.castShadow = false
     scene.background = paper
   }
 
   const startWalk = (at: THREE_NS.Vector3) => {
     mode = "walk"
+    showMarks(false)
     cam = walker.camera
     controls.enabled = false
     planControls.enabled = false
     renderer.clippingPlanes = []
     cutFill.value = 0
     ground.visible = true
-    sun.castShadow = false
-    scene.background = null
+    setGround(at.y >= grade - 0.3)
+    showSoil(true)
+    refreshMaterials()
+    // sunlight through the windows, shade under the roof
+    sun.castShadow = true
+    scene.background = backdrop()
     walker.place(at)
     walker.enabled = true
     trackStorey()
@@ -611,6 +759,7 @@ function mountIfcScene(
     marker.rotation.y = walker.yaw()
     marker.visible = true
     renderer.clippingPlanes = [miniCut]
+    showSoil(false)
     cutFill.value = 1
     scene.background = paper
     ground.visible = false
@@ -622,8 +771,9 @@ function mountIfcScene(
     renderer.setViewport(0, 0, w, h)
     renderer.clippingPlanes = []
     cutFill.value = 0
-    scene.background = null
+    scene.background = backdrop()
     ground.visible = true
+    showSoil(true)
     marker.visible = false
   }
 
@@ -652,6 +802,10 @@ function mountIfcScene(
       if (walker.step(dt)) trackStorey()
     } else (planLike() ? planControls : controls).update()
     renderer.render(scene, cam)
+    if (planLike()) {
+      planMarks.setZoom(ortho.zoom)
+      labels.render(scene, ortho)
+    }
     if (mode === "walk") renderMinimap()
   }
   const start = () => {
@@ -698,19 +852,23 @@ function mountIfcScene(
       unlock()
       walker.enabled = false
       walker.setStick(0, 0)
-      if (!s) {
+      if (!s || storey === null) {
         mode = "orbit"
+        showMarks(false)
         cam = camera
         controls.enabled = true
         planControls.enabled = false
         renderer.clippingPlanes = []
         cutFill.value = 0
         ground.visible = true
+        setGround(false)
+        showSoil(true)
+        refreshMaterials()
         sun.castShadow = true
         scene.background = null
         return
       }
-      showPlan(s.elevation, "plan")
+      showPlan(s.elevation, "plan", storey)
     },
     setWalk(storey) {
       const s = ifc.storeys[storey]
@@ -720,7 +878,7 @@ function mountIfcScene(
       walker.enabled = false
       walker.setStick(0, 0)
       walkStorey = storey
-      showPlan(s.elevation, "place")
+      showPlan(s.elevation, "place", storey)
       onWalk({ state: "place", storey })
     },
     setStick(x, y) {
@@ -743,6 +901,8 @@ function mountIfcScene(
     canvas.removeEventListener("pointermove", onMove)
     controls.dispose()
     planControls.dispose()
+    planMarks.dispose()
+    labels.domElement.remove()
     unlock()
     canvas.removeEventListener("wheel", onWheel)
     walker.dispose()
@@ -753,6 +913,9 @@ function mountIfcScene(
     edgeMat.dispose()
     for (const m of xrayCache.values()) m.dispose()
     for (const m of hlCache.values()) m.dispose()
+    for (const m of realCache.values()) m.dispose()
+    envMap.dispose()
+    soilMat.dispose()
     ground.geometry.dispose()
     groundMat.dispose()
     ifc.dispose()

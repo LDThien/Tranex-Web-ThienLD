@@ -229,10 +229,27 @@ export type IfcElement = {
   type: string
   layer: Layer
   meshes: THREE_NS.Mesh[]
+  /** IfcMaterial names of the element (or its type / parent). Each mesh
+   * also carries `userData.materials`: the subset whose IFC colour matches
+   * that mesh, so a wooden door's chrome handle can be told apart. */
+  materials: string[]
+  /** IFC Name and ObjectType (Revit "Family:Type"). */
+  name: string
+  objectType: string
+  /** Index into `IfcScene.storeys`, -1 when not in a storey. */
+  storey: number
+  /** Doors and windows: their placement in world space (x along the
+   * width, y towards the side the door opens to, z up), width in metres
+   * and the IFC operation type (SINGLE_SWING_LEFT, SLIDING_TO_LEFT…). */
+  opening?: { matrix: THREE_NS.Matrix4; width: number; operation: string }
 }
 
-/** A storey that has drawn elements; elevation is world Y in metres. */
-export type IfcStorey = { name: string; elevation: number }
+/** A storey that has drawn elements; elevation is world Y in metres.
+ * `foundation` marks the footing level (below ground). */
+export type IfcStorey = { name: string; elevation: number; foundation: boolean }
+
+/** Storey names used for the foundation level. */
+const FOUNDATION_STOREY = /^(móng|mong|foundation|footing|基礎)/i
 
 export type IfcScene = {
   /** Holds one group per layer (`groups`). */
@@ -398,6 +415,9 @@ export async function loadIfc(
     hidden.size > 0 && hidden.has(storeyOf(id).toUpperCase())
 
   const layerOf = (id: number, type: string): Layer => {
+    // foundation walls (stone, brick) carry the house: structure
+    if (type.startsWith("IFCWALL") && FOUNDATION_STOREY.test(storeyOf(id)))
+      return "struct"
     const parent = parentOf.get(id)
     if (parent) {
       const pType = typeName(parent)
@@ -405,6 +425,72 @@ export async function loadIfc(
         return classifyIfc(pType, loadBearing.has(parent))
     }
     return classifyIfc(type, loadBearing.has(id))
+  }
+
+  /** Names of every IfcMaterial reachable from the element's (or its
+   * type's) material definition — covers plain materials, layer sets,
+   * profile sets, constituent sets and material lists. */
+  const materialNames = (id: number) => {
+    const names = new Set<string>()
+    const seen = new Set<number>()
+    const visit = (mid: number, depth: number) => {
+      if (!mid || seen.has(mid) || depth > 6) return
+      seen.add(mid)
+      let l: Record<string, unknown>
+      try {
+        l = line(mid)
+      } catch {
+        return // broken reference in the file
+      }
+      if (l.type === WebIFC.IFCMATERIAL) {
+        if (str(l.Name)) names.add(str(l.Name))
+        return
+      }
+      for (const v of Object.values(l)) {
+        for (const r of Array.isArray(v) ? v : [v]) {
+          // references are { type: 5, value: expressID }
+          if (r && typeof r === "object" && r.type === 5) visit(refId(r), depth + 1)
+        }
+      }
+    }
+    const own = materialsOf.get(id) ?? []
+    const viaType = materialsOf.get(typeOf.get(id) ?? 0) ?? []
+    for (const m of own.length ? own : viaType) visit(m, 0)
+    return [...names]
+  }
+
+  // IFC style colour → material names, from each material's own surface
+  // style (IfcMaterialDefinitionRepresentation). Lets a mesh, which only
+  // knows its colour, be matched with one of its element's materials.
+  const colourKey = (r: number, g: number, b: number) =>
+    [r, g, b].map((n) => n.toFixed(2)).join()
+  const namesByColour = new Map<string, Set<string>>()
+  for (const rid of idsOf(WebIFC.IFCMATERIALDEFINITIONREPRESENTATION)) {
+    const rep = line(rid)
+    const name = str(line(refId(rep.RepresentedMaterial))?.Name)
+    if (!name) continue
+    const seen = new Set<number>()
+    const visit = (id: number, depth: number) => {
+      if (!id || seen.has(id) || depth > 8) return
+      seen.add(id)
+      let l: Record<string, unknown>
+      try {
+        l = line(id)
+      } catch {
+        return
+      }
+      if (l.type === WebIFC.IFCCOLOURRGB) {
+        const n = (v: unknown) =>
+          v && typeof v === "object" && "value" in v ? Number(v.value) : 0
+        const k = colourKey(n(l.Red), n(l.Green), n(l.Blue))
+        namesByColour.set(k, (namesByColour.get(k) ?? new Set()).add(name))
+        return
+      }
+      for (const v of Object.values(l))
+        for (const r of Array.isArray(v) ? v : [v])
+          if (r && typeof r === "object" && r.type === 5) visit(refId(r), depth + 1)
+    }
+    for (const r of rep.Representations ?? []) visit(refId(r), 0)
   }
 
   // --- Geometry -----------------------------------------------------------
@@ -470,7 +556,7 @@ export async function loadIfc(
       const layer = layerOf(id, type)
       let el = elements.get(id)
       if (!el) {
-        el = { id, type, layer, meshes: [] }
+        el = { id, type, layer, meshes: [], materials: [], name: "", objectType: "", storey: -1 }
         elements.set(id, el)
       }
       const placed = flat.geometries
@@ -482,6 +568,7 @@ export async function loadIfc(
         mesh.matrixAutoUpdate = false
         mesh.matrix.fromArray(pg.flatTransformation)
         mesh.userData.ifcId = id
+        mesh.userData.colour = colourKey(pg.color.x, pg.color.y, pg.color.z)
         mesh.castShadow = !mat.transparent
         mesh.receiveShadow = true
         groups[layer].add(mesh)
@@ -494,6 +581,19 @@ export async function loadIfc(
 
   root.updateMatrixWorld(true)
 
+  for (const el of elements.values()) {
+    const parent = parentOf.get(el.id) ?? 0
+    el.materials = materialNames(el.id)
+    if (!el.materials.length && parent) el.materials = materialNames(parent)
+    for (const m of el.meshes) {
+      const byColour = [...(namesByColour.get(m.userData.colour) ?? [])]
+      const own = byColour.filter((n) => el.materials.includes(n))
+      // a colour shared with a material the element does not use is a
+      // coincidence (plain white…), so trust the element's own list first
+      m.userData.materials = own.length ? own : el.materials.length ? el.materials : byColour
+    }
+  }
+
   // Storeys that ended up with elements, at their elevation in metres.
   // COORDINATE_TO_ORIGIN only recentres the plan here: checked against door
   // sills, the unit-scaled Elevation already matches world Y.
@@ -503,13 +603,61 @@ export async function loadIfc(
     if (s) perStorey.set(s, (perStorey.get(s) ?? 0) + 1)
   }
   const scale = lengthScale()
-  const storeys: IfcStorey[] = [...perStorey.keys()]
+  const storeyList = [...perStorey.keys()]
     .map((s) => {
       const l = line(s)
       const elev = typeof l.Elevation?.value === "number" ? l.Elevation.value : 0
-      return { name: str(l.LongName) || str(l.Name), elevation: elev * scale }
+      const name = str(l.LongName) || str(l.Name)
+      return { s, name, elevation: elev * scale, foundation: FOUNDATION_STOREY.test(name) }
     })
     .sort((a, b) => a.elevation - b.elevation)
+  const storeys: IfcStorey[] = storeyList.map(({ s: _, ...rest }) => rest)
+  const storeyIndex = new Map(storeyList.map((x, i) => [x.s, i]))
+
+  // --- Names, storeys and door / window placements (for plan drawings) ---
+  // web-ifc output = coordination matrix · (Z-up → Y-up) · IFC placement
+  const toWorld = new THREE.Matrix4()
+    .fromArray(api.GetCoordinationMatrix(modelID))
+    .multiply(new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1))
+  // list items come either as plain numbers or as { value }
+  const num = (v: unknown) =>
+    Number(v && typeof v === "object" && "value" in v ? v.value : (v ?? 0)) || 0
+  const direction = (r: Ref, fallback: [number, number, number]) => {
+    const ratios = refId(r) ? line(refId(r)).DirectionRatios : undefined
+    return ratios?.length
+      ? new THREE.Vector3(num(ratios[0]), num(ratios[1]), num(ratios[2]))
+      : new THREE.Vector3(...fallback)
+  }
+  const placement = (pid: number, depth = 0): THREE_NS.Matrix4 => {
+    const p = line(pid)
+    const a = line(refId(p.RelativePlacement))
+    const o = line(refId(a.Location)).Coordinates ?? []
+    const z = direction(a.Axis, [0, 0, 1]).normalize()
+    const x0 = direction(a.RefDirection, [1, 0, 0])
+    const x = x0.sub(z.clone().multiplyScalar(x0.dot(z))).normalize()
+    const m = new THREE.Matrix4()
+      .makeBasis(x, z.clone().cross(x), z)
+      .setPosition(num(o[0]) * scale, num(o[1]) * scale, num(o[2]) * scale)
+    const parent = refId(p.PlacementRelTo)
+    return parent && depth < 32 ? placement(parent, depth + 1).multiply(m) : m
+  }
+  for (const el of elements.values()) {
+    const l = line(el.id)
+    el.name = str(l.Name)
+    el.objectType = str(l.ObjectType)
+    el.storey = storeyIndex.get(storeyIdOf(el.id)) ?? -1
+    if (el.type !== "IFCDOOR" && el.type !== "IFCWINDOW") continue
+    try {
+      const style = typeOf.get(el.id) ? line(typeOf.get(el.id)!) : undefined
+      el.opening = {
+        matrix: toWorld.clone().multiply(placement(refId(l.ObjectPlacement))),
+        width: Number(l.OverallWidth?.value ?? 0) * scale,
+        operation: String(style?.OperationType?.value ?? "NOTDEFINED"),
+      }
+    } catch {
+      // no usable placement: drawn without a symbol
+    }
+  }
   const box = new THREE.Box3().setFromObject(root)
   const counts = { arch: 0, struct: 0, mep: 0 }
   for (const el of elements.values()) counts[el.layer]++
@@ -520,42 +668,16 @@ export async function loadIfc(
       maximumFractionDigits: 2,
     })
 
-  /** Names of every IfcMaterial reachable from the element's (or its
-   * type's) material definition — covers plain materials, layer sets,
-   * profile sets, constituent sets and material lists. */
-  const materialNames = (id: number) => {
-    const names = new Set<string>()
-    const seen = new Set<number>()
-    const visit = (mid: number, depth: number) => {
-      if (!mid || seen.has(mid) || depth > 6) return
-      seen.add(mid)
-      let l: Record<string, unknown>
-      try {
-        l = line(mid)
-      } catch {
-        return // broken reference in the file
-      }
-      if (l.type === WebIFC.IFCMATERIAL) {
-        if (str(l.Name)) names.add(str(l.Name))
-        return
-      }
-      for (const v of Object.values(l)) {
-        for (const r of Array.isArray(v) ? v : [v]) {
-          // references are { type: 5, value: expressID }
-          if (r && typeof r === "object" && r.type === 5) visit(refId(r), depth + 1)
-        }
-      }
-    }
-    const own = materialsOf.get(id) ?? []
-    const viaType = materialsOf.get(typeOf.get(id) ?? 0) ?? []
-    for (const m of own.length ? own : viaType) visit(m, 0)
-    return [...names]
-  }
-
   const getInfo = async (id: number): Promise<Info> => {
     const el = elements.get(id)
     const l = line(id)
-    const label = ifcTypeLabel(el?.type ?? typeName(id), locale)
+    const type = el?.type ?? typeName(id)
+    const location = storeyOf(id)
+    // Revit often models pad footings as floors: call them footings
+    const label = ifcTypeLabel(
+      type.startsWith("IFCSLAB") && FOUNDATION_STOREY.test(location) ? "IFCFOOTING" : type,
+      locale
+    )
     const b = new THREE.Box3()
     for (const m of el?.meshes ?? []) b.expandByObject(m)
     const s = b.getSize(new THREE.Vector3())
@@ -566,7 +688,7 @@ export async function loadIfc(
       size: b.isEmpty() ? "—" : `${fmt(s.x)} × ${fmt(s.z)} × ${fmt(s.y)} m`,
       material: mats.length ? mats.join(", ") : "—",
       spec: [label, str(l?.ObjectType)].filter(Boolean).join(" · "),
-      location: storeyOf(id) || undefined,
+      location: location || undefined,
     }
   }
 
